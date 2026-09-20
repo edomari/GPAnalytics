@@ -105,10 +105,10 @@ class SessionAnalyzer:
         :raises DataNotFoundError: If the entry list is unavailable for the event.
         """
         text = self._extract_all_text()
-        print(text)
+        #print(text)
 
         riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year)
-        print(riders)
+        #print(riders)
         if not riders:
             raise DataNotFoundError(
                 f"No entry list available for the event {self.gp_name} {self.year}"
