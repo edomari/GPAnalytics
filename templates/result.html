@@ -1,215 +1,140 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MotoGPStats</title>
-    <link rel="icon" type="image/png" href="/static/images/logo_small.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/styles.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <style>
-        /* ── Pilot hero header ───────────────────────────────────────── */
-        .pilot-hero {
-            position: relative;
-            min-height: 110px;
-            border-radius: 6px 6px 0 0;
-            overflow: hidden;
-            display: flex;
-            align-items: flex-end;
-            margin: -1.1rem -1.1rem 0.9rem;   /* bleed out of .pilot padding */
-        }
-
-        .pilot-hero-bg {
-            position: absolute;
-            inset: 0;
-            background-size: cover;
-            background-position: center;
-            opacity: 0.35;
-        }
-
-        .rider-photo {
-            position: absolute;
-            right: -50px;
-            top: 0;
-            height: 100%;
-            width: 50%;
-            object-fit: cover;
-            object-position: top center;
-
-            mask-image: linear-gradient(to left, black 60%, transparent 100%);
-            -webkit-mask-image: linear-gradient(to left, black 60%, transparent 100%);
-        }
-
-        .rider-number-img {
-            height: 36px;
-            object-fit: contain;
-        }
-
-        .pilot-hero-meta {
-            position: relative;   /* above .pilot-hero-bg */
-            z-index: 1;
-            display: flex;
-            flex-direction: column;
-            gap: 0.25rem;
-            padding: 0.8rem 1rem;
-            width: 100%;
-        }
-
-        .pilot-pos-row {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .pilot-hero .pilot-pos {
-            font-family: 'Space Mono', monospace;
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 0.2rem 0.45rem;
-            border-radius: 3px;
-            background: rgba(0,0,0,0.45);
-            backdrop-filter: blur(4px);
-            flex-shrink: 0;
-        }
-
-        /* Gold/silver/bronze for podium positions */
-        .pilot[data-pilot-index="0"] .pilot-hero .pilot-pos { background: linear-gradient(135deg,#ffe169,#b8860b); color:#1a1a1a; }
-        .pilot[data-pilot-index="1"] .pilot-hero .pilot-pos { background: linear-gradient(135deg,#e6e6e6,#9a9a9a); color:#1a1a1a; }
-        .pilot[data-pilot-index="2"] .pilot-hero .pilot-pos { background: linear-gradient(135deg,#d99657,#8b5a2b); color:#1a1a1a; }
-
-        .pilot-hero h2 {
-            font-family: 'Oswald', 'MioFont', sans-serif;
-            font-weight: 700;
-            font-style: italic;
-            text-transform: uppercase;
-            font-size: 1rem;
-            margin: 0;
-            text-align: left;
-            text-shadow: 0 1px 4px rgba(0,0,0,0.7);
-        }
-
-        .pilot-hero-team {
-            font-family: 'Space Mono', monospace;
-            font-size: 0.62rem;
-            opacity: 0.75;
-            letter-spacing: 0.04em;
-            text-shadow: 0 1px 3px rgba(0,0,0,0.7);
-        }
-
-        /* Fallback when no team color is available */
-        .pilot-hero-fallback {
-            background: var(--asphalt-600);
-            color: var(--paper);
-        }
-    </style>
+{% include '_head.html' %}
+    <title>{{ result.gp_name }} {{ result.year }} · {{ result.session_type }} — MotoGPStats</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
+    <script src="/static/js/script.js" defer></script>
 </head>
 <body class="results">
-    <script src="/static/js/script.js"></script>
+    {% include '_nav.html' %}
 
-    <div class="results-bg" aria-hidden="true"></div>
+    <section class="hero{% if event.track_map %} has-track{% endif %}">
+        <div class="hero-inner hero-split">
+            <div class="hero-text">
+                <a href="/" class="back-link">&larr; Change session</a>
+                <span class="tag">{{ result.session_type }}</span>
+                <h1 class="hero-title results-title">
+                    {% if event.flag %}<img class="flag" src="{{ thumb(event.flag, 200) }}" alt="{{ event.country or 'Country' }} flag">{% endif %}
+                    {{ result.gp_name }} <span>{{ result.year }}</span>
+                </h1>
+                {% if event.circuit_name %}
+                <p class="circuit-meta">
+                    {{ event.circuit_name }}{% if event.country %}<span class="sep" aria-hidden="true">/</span>{{ event.country }}{% endif %}
+                </p>
+                {% endif %}
+                <div class="results-actions">
+                    <button type="button" class="btn btn-light" aria-pressed="false" onclick="toggleAllFirstLaps(this)">
+                        Exclude lap 1 for all riders
+                    </button>
+                    <p class="hero-sub">Tick or untick a lap to include or exclude it from the race pace.</p>
+                </div>
+            </div>
 
-    <header class="results-header">
-        <a href="/" class="back-link">&larr; Change race</a>
-        <p class="results-eyebrow">MotoGPStats // Timing</p>
+            {% if event.track_map %}
+            <figure class="track-map">
+                <img data-autocrop
+                     src="{{ url_for('svg_passthrough', u=event.track_map) if event.track_map.lower().endswith('.svg') else thumb(event.track_map, 800) }}"
+                     alt="Track layout{% if event.circuit_name %} of {{ event.circuit_name }}{% endif %}"
+                     decoding="async">
+            </figure>
+            {% endif %}
+        </div>
+    </section>
 
-        <span class="session-badge">{{ result.session_type }}</span>
+    <nav class="race-nav" aria-label="Other rounds">
+        <div class="race-nav-inner">
+            {% for side in ('prev', 'next') %}
+                {% set other = nav[side] %}
+                {% if other %}
+                <a class="race-nav-link race-nav-{{ side }}" data-race-nav
+                   href="{{ url_for('results_nav', dir=side, **nav_params) }}">
+                    <span class="race-nav-arrow" aria-hidden="true">{{ '&larr;'|safe if side == 'prev' else '&rarr;'|safe }}</span>
+                    <span class="race-nav-text">
+                        <span class="race-nav-label">{{ 'Previous round' if side == 'prev' else 'Next round' }}</span>
+                        <span class="race-nav-name">
+                            {% if other.flag %}<img class="race-nav-flag" src="{{ other.flag }}" alt="" loading="lazy">{% endif %}
+                            {{ other.name }}
+                        </span>
+                    </span>
+                </a>
+                {% else %}
+                <span class="race-nav-link race-nav-{{ side }} is-empty"
+                      aria-hidden="true">{{ 'First round of the season' if side == 'prev' else 'Last round so far' }}</span>
+                {% endif %}
 
-        <h1 class="results-title">{{ result.gp_name }} <span>{{ result.year }}</span></h1>
-        <p class="results-sub">Tap a lap to include or exclude it from the race pace</p>
-
-        <button type="button" class="global-action-btn" aria-pressed="false" onclick="toggleAllFirstLaps(this)">
-            Exclude lap 1 for all riders
-        </button>
-    </header>
+                {% if side == 'prev' and nav.round %}
+                <span class="race-nav-round">Round <strong>{{ nav.round }}</strong> / {{ nav.rounds }}</span>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </nav>
 
     <main class="grid-stage">
-        {% for i in range(0, result.pilots|length, 3) %}
-            <div class="pilots-row">
-                {% for j in range(3) %}
-                    {% set pilot_index = i + j %}
-                    {% if pilot_index < result.pilots|length %}
-                        {% set pilot = result.pilots[pilot_index] %}
-                        {% set v = pilot.visuals %}
-                        <div class="pilot" data-pilot-index="{{ pilot_index }}">
+        {% for pilot in result.pilots %}
+            {% set pilot_index = loop.index0 %}
+            {% set v = pilot.visuals %}
+            <article class="pilot" data-pilot-index="{{ pilot_index }}"
+                     data-laps="{{ pilot.times | tojson | forceescape }}">
 
-                            {# ── Hero header ── #}
-                            <div class="pilot-hero {% if not v.get('team_color') %}pilot-hero-fallback{% endif %}"
-                                 style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
-                                        color: {{ v.get('team_text_color') or '#f2f1ec' }};">
-
-                                {# Team background texture #}
-                                {% if v.get('team_bg') %}
-                                <div class="pilot-hero-bg"
-                                     style="background-image: url('{{ v.team_bg }}');"></div>
-                                {% endif %}
-
-                                {# Rider photo — fades on the right side #}
-                                {% if v.get('photo') %}
-                                <img class="rider-photo"
-                                     src="{{ v.photo }}"
-                                     alt="{{ pilot.name }}"
-                                     loading="lazy">
-                                {% endif %}
-
-                                <div class="pilot-hero-meta">
-                                    <div class="pilot-pos-row">
-                                        <span class="pilot-pos">P{{ pilot_index + 1 }}</span>
-                                        {% if v.get('number_img') %}
-                                        <img class="rider-number-img"
-                                             src="{{ v.number_img }}"
-                                             alt="number"
-                                             loading="lazy">
-                                        {% endif %}
-                                    </div>
-                                    <h2>{{ pilot.name }}</h2>
-                                    {% if v.get('team_name') %}
-                                    <span class="pilot-hero-team">{{ v.team_name }}</span>
-                                    {% endif %}
-                                </div>
-                            </div>
-
-                            <script>
-                                document.addEventListener('DOMContentLoaded', function() {
-                                    initializeSelectedTimes({{ pilot_index }}, [{% for k in range(pilot.times|length) %}'{{ pilot.times[k] }}'{% if not loop.last %}, {% endif %}{% endfor %}]);
-                                });
-                            </script>
-
-                            <div class="laps-list">
-                                {% for k in range(pilot.times|length) %}
-                                    <div class="lap-time" data-lap-index="{{ k }}">
-                                        <span class="lap-label">Lap {{ k + 1 }}</span>
-                                        <span class="lap-value">{{ pilot.times[k] }}</span>
-                                        <button class="selected"
-                                                aria-label="Include or exclude lap {{ k + 1 }} from race pace"
-                                                onclick="toggleLapTime({{ pilot_index }}, '{{ pilot.times[k] }}', this)">...</button>
-                                    </div>
-                                {% endfor %}
-                            </div>
-
-                            <div class="stat-strip">
-                                <div class="average-time" id="average-time-{{ pilot_index }}">Race pace: Not selected</div>
-                                <div class="fastest-lap" id="fastest-lap-{{ pilot_index }}">Fastest lap: Not selected</div>
-                                <div class="slowest-lap" id="slowest-lap-{{ pilot_index }}">Slowest lap: Not selected</div>
-                            </div>
-
-                            <div class="chart-toggle-wrap">
-                                <button type="button"
-                                        class="chart-toggle-btn"
-                                        aria-expanded="false"
-                                        onclick="toggleChart({{ pilot_index }}, this)">Show chart</button>
-                            </div>
-
-                            <div class="chart-panel" id="chart-panel-{{ pilot_index }}">
-                                <canvas id="chart-{{ pilot_index }}"></canvas>
-                                <p class="chart-note">The first lap is excluded from the chart</p>
-                            </div>
-                        </div>
+                <div class="pilot-hero"
+                     style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
+                            {% if v.get('team_text_color') %}color: {{ v.team_text_color }};{% endif %}">
+                    {% if v.get('team_bg') %}
+                    <div class="pilot-hero-bg" style="background-image: url('{{ thumb(v.team_bg, 400) }}');"></div>
                     {% endif %}
-                {% endfor %}
-            </div>
+
+                    {% if v.get('photo') %}
+                    <img class="rider-photo" src="{{ thumb(v.photo, 400) }}" alt=""
+                         loading="lazy" decoding="async" onerror="this.remove()">
+                    {% endif %}
+
+                    <div class="pilot-hero-meta">
+                        <span class="pilot-pos">P{{ pilot_index + 1 }}</span>
+                        <h2>{{ pilot.name }}</h2>
+                        {% if v.get('team_name') %}
+                        <span class="pilot-hero-team">{{ v.team_name }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="stat-strip">
+                    <div class="stat stat-pace">
+                        <span class="stat-label">Race pace</span>
+                        <span class="stat-value" id="average-time-{{ pilot_index }}">–</span>
+                    </div>
+                    <div class="stat stat-best">
+                        <span class="stat-label">Best</span>
+                        <span class="stat-value" id="fastest-lap-{{ pilot_index }}">–</span>
+                    </div>
+                    <div class="stat stat-worst">
+                        <span class="stat-label">Worst</span>
+                        <span class="stat-value" id="slowest-lap-{{ pilot_index }}">–</span>
+                    </div>
+                </div>
+
+                <div class="laps-list">
+                    {% for lap in pilot.times %}
+                    <div class="lap-time" data-lap-index="{{ loop.index0 }}" data-time="{{ lap }}">
+                        <span class="lap-label">Lap {{ loop.index }}</span>
+                        <span class="lap-value">{{ lap }}</span>
+                        <button class="selected"
+                                aria-label="Include or exclude lap {{ loop.index }} from race pace"
+                                onclick="toggleLapTime({{ pilot_index }}, '{{ lap }}', this)"></button>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div class="chart-toggle-wrap">
+                    <button type="button" class="chart-toggle-btn" aria-expanded="false"
+                            onclick="toggleChart({{ pilot_index }}, this)">Show chart</button>
+                </div>
+
+                <div class="chart-panel" id="chart-panel-{{ pilot_index }}">
+                    <canvas id="chart-{{ pilot_index }}"></canvas>
+                    <p class="chart-note">Lap 1 is always left out of the chart</p>
+                </div>
+            </article>
         {% endfor %}
     </main>
 </body>

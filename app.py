@@ -8,9 +8,11 @@ manage caching and prevent CORS issues.
 
 import functools
 import logging
+from concurrent.futures import ThreadPoolExecutor
+
 import requests
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 
 from exceptions import (
@@ -20,8 +22,17 @@ from exceptions import (
     UpstreamServiceError,
 )
 
-from models.data_processor import SessionAnalyzer
+from models.data_processor import SessionAnalyzer, parse_pdf_url
 from config import config
+from utils import images
+from utils.events import (
+    get_adjacent_events,
+    get_event_visuals,
+    get_events_of_year,
+    get_season_events,
+    get_seasons,
+)
+from utils.http_client import get_json
 
 logging.basicConfig(level=config.LOG_LEVEL)
 logger = logging.getLogger(__name__)
@@ -31,44 +42,6 @@ app = Flask(__name__)
 # ---------------------------------------------------------------------------
 # External API Configuration (Proxy)
 # ---------------------------------------------------------------------------
-
-@functools.lru_cache(maxsize=1)
-def get_all_season_years() -> list:
-    """
-    Fetches all available seasons (years) from the MotoGP API.
-
-    :return: A list of dictionaries, where each dictionary contains 'id' and 'year'.
-    :rtype: list
-    :raises UpstreamServiceError: If the external API is unreachable or returns an error.
-    """
-    try:
-        resp = requests.get(config.API_BASE_URL + "/results/seasons", headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-        return [{"id": item['id'], "year": item['year']} for item in data]
-    except Exception as e:
-        logger.error("Error fetching championship years: %s", e)
-        raise UpstreamServiceError("Unable to fetch seasons from external API")
-
-@functools.lru_cache(maxsize=32)
-def get_every_race_name(season_uuid: str) -> list:
-    """
-    Fetches all events (circuits) for a given season UUID.
-
-    :param season_uuid: The unique identifier for the championship season.
-    :type season_uuid: str
-    :return: A list of tuples containing the event ID and its sponsored name.
-    :rtype: list
-    :raises UpstreamServiceError: If the external API is unreachable or returns an error.
-    """
-    try:
-        resp = requests.get(config.API_BASE_URL + f"/results/events?seasonUuid={season_uuid}&isFinished=True", headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-        return [(item['id'], item['sponsored_name']) for item in data if item['test'] == False]
-    except Exception as e:
-        logger.error("Error fetching circuits for season %s: %s", season_uuid, e)
-        raise UpstreamServiceError("Unable to fetch circuits")
 
 @functools.lru_cache(maxsize=64)
 def get_categoryId_by_eventId(event_id: str) -> list:
@@ -82,9 +55,7 @@ def get_categoryId_by_eventId(event_id: str) -> list:
     :raises UpstreamServiceError: If the external API is unreachable or returns an error.
     """
     try:
-        resp = requests.get(config.API_BASE_URL + f"/results/categories?eventUuid={event_id}", headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
+        data = get_json(config.API_BASE_URL + f"/results/categories?eventUuid={event_id}")
         return [(item['id'], item['name']) for item in data]
     except Exception as e:
         logger.error("Error fetching categories for event %s: %s", event_id, e)
@@ -102,17 +73,48 @@ def get_sessions_by_eventId(event_id: str, category_id: str) -> list:
     :return: A list of tuples containing session ID, formatted session type/number, and session files.
     :rtype: list
     """
-    resp = requests.get(
-        config.API_BASE_URL + f"/results/sessions?eventUuid={event_id}&categoryUuid={category_id}"
-    ).json()
+    resp = get_json(config.API_BASE_URL + f"/results/sessions?eventUuid={event_id}&categoryUuid={category_id}")
     return [
         (
-            resp[i]["id"],   # Session UUID — used for classification fallback
-            f"{resp[i]['type']}{resp[i]['number'] if resp[i]['number'] is not None else ''}",
-            resp[i]["session_files"],
+            item["id"],   # Session UUID — used for classification fallback
+            f"{item['type']}{item['number'] if item['number'] is not None else ''}",
+            item["session_files"],
         )
-        for i in range(len(resp))
+        for item in resp
     ]
+
+
+@functools.lru_cache(maxsize=32)
+def analyze_session(pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str) -> dict:
+    """
+    Runs (and caches) the full analysis of a session.
+
+    Only finished events are listed, so their results don't change: opening
+    the same session again is served from memory instead of re-downloading
+    the PDF and every rider profile. Errors are not cached.
+    """
+    return SessionAnalyzer(
+        pdf_url=pdf_url,
+        event_id=event_id,
+        category_id=category_id,
+        session_type=session_type,
+        session_id=session_id,
+    ).process_data()
+
+
+@app.template_global()
+def thumb(url: str, width: int = 400) -> str:
+    """
+    Template helper: URL of a downscaled copy of a MotoGP image
+    (SVGs are returned unchanged: they are vectors and already small).
+
+    :param url: The original image URL.
+    :param width: Maximum width in pixels.
+    :return: The proxied thumbnail URL, or the original one if it can't be proxied.
+    """
+    if not url or not images.is_allowed(url) or url.lower().endswith(".svg"):
+        return url
+    return url_for("image_thumbnail", u=url, w=width)
 
 # ---------------------------------------------------------------------------
 # Centralized Error Handlers
@@ -195,8 +197,7 @@ def api_seasons():
     :return: JSON list of seasons.
     :rtype: flask.Response
     """
-    years = get_all_season_years()
-    return jsonify(years)
+    return jsonify(get_seasons())
 
 @app.route('/api/tracks/<season_uuid>')
 def api_tracks(season_uuid: str):
@@ -209,8 +210,7 @@ def api_tracks(season_uuid: str):
     :rtype: tuple or flask.Response
     """
     try:
-        tracks_data = get_every_race_name(season_uuid)
-        tracks = [{"id": t[0], "name": t[1]} for t in tracks_data]
+        tracks = [{"id": e["id"], "name": e["name"]} for e in get_season_events(season_uuid)]
         return jsonify(tracks)
     except Exception as e:
         logger.error("Error fetching tracks: %s", e)
@@ -282,23 +282,24 @@ def home():
     """
     return render_template('home.html')
 
-@app.route('/results', methods=['POST'])
+@app.route('/results', methods=['GET', 'POST'])
 def result():
     """
-    Processes form submission to analyze the requested session.
+    Analyses the requested session and renders the results page.
 
-    Validates user input, instantiates the SessionAnalyzer, processes
-    the data, and returns the result page.
+    Accepts the home form (POST) and the same fields as query parameters
+    (GET), so a results page has a shareable URL and the previous/next
+    race buttons can redirect to it.
 
     :return: The rendered HTML string displaying the analysis results.
     :rtype: str
     :raises InvalidParameterError: If required form fields are missing or invalid.
     """
-    pdf_url          = request.form.get('pdfUrl',      '').strip()
-    event_id         = request.form.get('granPrix',    '').strip()
-    category_id      = request.form.get('category',    '').strip()
-    session_type_form = request.form.get('sessionType', '').strip()
-    session_id       = request.form.get('sessionId',   '').strip()
+    pdf_url          = request.values.get('pdfUrl',      '').strip()
+    event_id         = request.values.get('granPrix',    '').strip()
+    category_id      = request.values.get('category',    '').strip()
+    session_type_form = request.values.get('sessionType', '').strip()
+    session_id       = request.values.get('sessionId',   '').strip()
 
     if not pdf_url:
         raise InvalidParameterError("The 'pdfUrl' parameter is required")
@@ -307,17 +308,167 @@ def result():
     if not event_id or not category_id:
         raise InvalidParameterError("The 'granPrix' and 'category' parameters are required")
 
-    analyzer = SessionAnalyzer(
-        pdf_url=pdf_url,
-        event_id=event_id,
-        category_id=category_id,
-        session_type=session_type_form,
-        session_id=session_id,
+    year, _ = parse_pdf_url(pdf_url)
+
+    # Track layout + flag come from a separate API call: run it alongside the analysis
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        event_future = pool.submit(get_event_visuals, event_id, year)
+        analysis_result = analyze_session(pdf_url, event_id, category_id, session_type_form, session_id)
+        event = event_future.result()
+
+    nav = get_adjacent_events(event_id, year)
+    nav_params = {
+        "from": event_id,
+        "year": year,
+        "category": category_id,
+        "session": session_type_form,
+        "doc": pdf_url.rsplit("/", 1)[-1],
+    }
+
+    return render_template('result.html', result=analysis_result, event=event,
+                           nav=nav, nav_params=nav_params)
+
+
+def _safe(func, *args):
+    """Calls func(*args), returning None instead of raising (one bad round must not break navigation)."""
+    try:
+        return func(*args)
+    except Exception as exc:
+        logger.warning("Navigation lookup failed (%s%s): %s", func.__name__, args, exc)
+        return None
+
+
+def _find_session_document(event_id: str, category_name: str, session_type: str, doc_name: str):
+    """
+    Finds, in another event, the same category / session / document.
+
+    :return: (category_id, session_id, pdf_url), or None if the event doesn't have it.
+    """
+    category = next((c for c in get_categoryId_by_eventId(event_id) if c[1] == category_name), None)
+    if not category:
+        return None
+    session = next((s for s in get_sessions_by_eventId(event_id, category[0]) if s[1] == session_type), None)
+    if not session:
+        return None
+
+    urls = [f.get("url", "") for f in session[2].values() if f.get("url")]
+    # Same file name first (e.g. Analysis.pdf), then any analysis document
+    url = next((u for u in urls if u.rsplit("/", 1)[-1] == doc_name), None) \
+        or next((u for u in urls if "analysis" in u.rsplit("/", 1)[-1].lower()), None)
+    return (category[0], session[0], url) if url else None
+
+
+@app.route('/results/nav')
+def results_nav():
+    """
+    Previous / next race button: opens the same category, session and document
+    at the adjacent round of the season. Rounds that don't have them (e.g. no
+    Sprint, or a class that didn't race there) are skipped.
+
+    Query params: ``from`` (event UUID), ``year``, ``category`` (category UUID),
+    ``session`` (e.g. RAC), ``doc`` (PDF file name), ``dir`` (prev|next).
+
+    :return: A redirect to the results page of the adjacent race.
+    :raises InvalidParameterError: If parameters are missing or invalid.
+    :raises DataNotFoundError: If no nearby round has the same session.
+    """
+    event_id = request.args.get('from', '').strip()
+    year = request.args.get('year', 0, type=int)
+    category_id = request.args.get('category', '').strip()
+    session_type = request.args.get('session', '').strip()
+    doc_name = request.args.get('doc', '').strip()
+    direction = request.args.get('dir', '')
+
+    if direction not in ('prev', 'next') or not (event_id and year and category_id and session_type):
+        raise InvalidParameterError("Invalid navigation parameters")
+
+    events = get_events_of_year(year)
+    idx = next((i for i, e in enumerate(events) if e["id"] == event_id), None)
+    if idx is None:
+        raise DataNotFoundError("Event not found in its season")
+
+    # Category UUIDs aren't guaranteed to be shared between events: match by name
+    category_name = next((c[1] for c in get_categoryId_by_eventId(event_id) if c[0] == category_id), None)
+    if not category_name:
+        raise DataNotFoundError("Category not found for this event")
+
+    step = 1 if direction == 'next' else -1
+    candidates = events[idx + 1:] if step == 1 else events[:idx][::-1]
+
+    # Some classes (e.g. MotoE) only race at a few rounds: fetch the category
+    # lists of the candidate rounds in parallel (cached), then check in order
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda e: _safe(get_categoryId_by_eventId, e["id"]), candidates))
+
+    for target in candidates:
+        found = _safe(_find_session_document, target["id"], category_name, session_type, doc_name)
+        if found:
+            target_category, target_session, pdf_url = found
+            return redirect(url_for(
+                'result',
+                pdfUrl=pdf_url,
+                granPrix=target["id"],
+                category=target_category,
+                sessionType=session_type,
+                sessionId=target_session,
+            ))
+
+    raise DataNotFoundError(
+        f"No {'next' if step == 1 else 'previous'} round with a {category_name} {session_type} analysis"
     )
 
-    analysis_result = analyzer.process_data()
 
-    return render_template('result.html', result=analysis_result)
+@app.route('/img')
+def image_thumbnail():
+    """
+    Serves a downscaled WebP copy of a MotoGP image (rider photo, team background).
+
+    Query params: ``u`` (original URL on photos.motogp.com) and ``w`` (max width).
+    The response is cacheable for a year by browsers and by the CDN, since
+    the original images are versioned by URL.
+
+    :return: The WebP image.
+    :rtype: flask.Response
+    """
+    url = request.args.get('u', '')
+    width = request.args.get('w', 400, type=int)
+    if not images.is_allowed(url) or width not in images.ALLOWED_WIDTHS:
+        abort(400)
+
+    data = images.get_thumbnail(url, width)
+    if data is None:
+        abort(404)
+
+    resp = Response(data, mimetype='image/webp')
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, s-maxage=31536000, immutable'
+    return resp
+
+@app.route('/svg')
+def svg_passthrough():
+    """
+    Serves a MotoGP SVG (track layout) from our own origin, so the results page
+    can trim its empty margins on a canvas (cross-origin images can't be read).
+
+    Query param: ``u`` (original URL on photos.motogp.com, ending in .svg).
+
+    :return: The SVG image.
+    :rtype: flask.Response
+    """
+    url = request.args.get('u', '')
+    if not images.is_allowed(url) or not url.lower().endswith('.svg'):
+        abort(400)
+
+    data = images.get_svg(url)
+    if data is None:
+        abort(404)
+
+    resp = Response(data, mimetype='image/svg+xml')
+    resp.headers['Cache-Control'] = 'public, max-age=31536000, s-maxage=31536000, immutable'
+    # Third-party SVG: never let it run scripts, even if opened directly
+    resp.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
 
 if __name__ == '__main__':
     app.run()

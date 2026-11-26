@@ -1,35 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MotoGPStats</title>
-    <link rel="icon" type="image/png" href="/static/images/logo_small.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/styles.css">
+{% include '_head.html' %}
+    <title>MotoGPStats — Lap time analysis</title>
 </head>
 <body class="home">
-    <div class="home-bg" aria-hidden="true"></div>
+    {% include '_nav.html' %}
 
-    <main class="home-stage">
-        <p class="home-eyebrow">MotoGPStats // Document Archive</p>
-        <h1 class="home-title">Select<br>your<br><span>Document</span></h1>
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Official timing documents</p>
+            <h1 class="hero-title">Every lap, <span>every rider</span></h1>
+            <p class="hero-sub">Pick a season, event, class and session to break down the race pace of the whole field, lap by lap.</p>
+        </div>
+    </section>
 
-        <form class="home-form" id="raceForm" action="/results" method="POST">
+    <main class="home-main">
+        <form class="home-card" id="raceForm" action="/results" method="POST">
             <input type="hidden" name="sessionId" id="sessionIdHidden">
 
-            <div class="lights-rig" id="lightsRig" aria-hidden="true">
-                <span class="light" data-light="1"></span>
-                <span class="light" data-light="2"></span>
-                <span class="light" data-light="3"></span>
-                <span class="light" data-light="4"></span>
-                <span class="light" data-light="5"></span>
+            <div class="home-card-head">
+                <h2 class="home-card-title">Select your session</h2>
+                <div class="lights-rig" id="lightsRig" aria-hidden="true">
+                    <span class="light" data-light="1"></span>
+                    <span class="light" data-light="2"></span>
+                    <span class="light" data-light="3"></span>
+                    <span class="light" data-light="4"></span>
+                    <span class="light" data-light="5"></span>
+                </div>
             </div>
 
             <div class="selection-pipeline" id="fieldGrid">
-
                 <div class="pipeline-step">
                     <div class="step-indicator">01</div>
                     <div class="step-content">
@@ -92,8 +93,8 @@
 
             </div>
 
-            <button class="button-54 lights-out-btn" role="button" type="submit" id="submitBtn" disabled>
-                <span class="btn-default">Open</span>
+            <button class="btn btn-primary" type="submit" id="submitBtn" disabled>
+                <span>Analyse session</span>
                 <span class="btn-arrow" aria-hidden="true">&rarr;</span>
             </button>
         </form>
@@ -275,7 +276,16 @@
             if (submitBtn.disabled) return;
 
             lights.forEach(l => { l.classList.remove('on'); l.classList.add('out'); });
+            submitBtn.disabled = true;
+            submitBtn.firstElementChild.textContent = 'Loading timing…';
             setTimeout(() => form.submit(), 350);
+        });
+
+        // Coming back with the browser's Back button: restore the button and lights
+        window.addEventListener('pageshow', function() {
+            submitBtn.firstElementChild.textContent = 'Analyse session';
+            lights.forEach(l => l.classList.remove('out'));
+            updateLights();
         });
     </script>
 </body>

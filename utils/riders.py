@@ -3,10 +3,12 @@ Extraction of the entry list (registered riders) via the MotoGP API (PulseLive).
 """
 import functools
 import logging
-import requests
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import List
+from typing import Dict, Iterable, List
+
 from config import config
+from utils.http_client import POOL_SIZE, get_json
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +81,7 @@ def _get_riders_from_entries(event_id: str, category_id: str) -> List[Rider]:
     """
     url = f"{config.API_ENTRIES_URL}?categoryId={category_id}&eventId={event_id}"
     try:
-        resp = requests.get(url, headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
+        data = get_json(url)
     except Exception as e:
         logger.error("Error fetching v2 entry list: %s", e)
         return []
@@ -129,9 +129,7 @@ def _get_riders_from_classification(session_id: str, year: int) -> List[Rider]:
         f"/classification"
     )
     try:
-        resp = requests.get(url, headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
+        data = get_json(url)
         logger.info("Found url: %s", url)
     except Exception as e:
         logger.error("Error in classification fallback (session %s): %s", session_id, e)
@@ -160,8 +158,41 @@ def _get_riders_from_classification(session_id: str, year: int) -> List[Rider]:
     return riders
 
 
-@functools.lru_cache(maxsize=256)
+def get_riders_visuals(rider_uuids: Iterable[str], year: int) -> Dict[str, dict]:
+    """
+    Fetches the visuals of many riders in parallel.
+
+    Each rider needs its own profile request (~80 KB, ~150 ms); doing ~25 of
+    them one after another was the slowest part of building the results page.
+
+    :param rider_uuids: The UUIDs of the riders.
+    :param year: The target season year.
+    :return: A mapping rider UUID -> visuals dict (see get_rider_visuals).
+    """
+    uuids = list(dict.fromkeys(u for u in rider_uuids if u))
+    if not uuids:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(POOL_SIZE, len(uuids))) as pool:
+        results = pool.map(lambda u: get_rider_visuals(u, year), uuids)
+        return dict(zip(uuids, results))
+
+
 def get_rider_visuals(rider_uuid: str, year: int) -> dict:
+    """
+    Returns the visuals of a rider (cached), or {} if they can't be fetched.
+    Failures are not cached, so a transient error doesn't stick.
+    """
+    if not rider_uuid:
+        return {}
+    try:
+        return _get_rider_visuals_cached(rider_uuid, year)
+    except Exception as exc:
+        logger.warning("Unable to fetch visuals for rider %s: %s", rider_uuid, exc)
+        return {}
+
+
+@functools.lru_cache(maxsize=512)
+def _get_rider_visuals_cached(rider_uuid: str, year: int) -> dict:
     """
     Retrieves visual and team information for a specific rider and year.
 
@@ -176,17 +207,7 @@ def get_rider_visuals(rider_uuid: str, year: int) -> dict:
     :return: A dictionary containing 'photo', 'team_color', 'team_text_color', 'team_bg', and 'team_name'.
     :rtype: dict
     """
-    if not rider_uuid:
-        return {}
-
-    url = f"{config.API_BASE_URL}/riders/{rider_uuid}"
-    try:
-        resp = requests.get(url, headers=config.HEADERS, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:
-        logger.warning("Unable to fetch visuals for rider %s: %s", rider_uuid, exc)
-        return {}
+    data = get_json(f"{config.API_BASE_URL}/riders/{rider_uuid}")
 
     career = data.get("career", [])
     if not career:

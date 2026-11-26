@@ -1,17 +1,42 @@
-// Oggetto per tenere traccia dei tempi selezionati per ogni pilota
+// Selected (included) lap times for each rider
 let selectedLapTimes = {};
-// Tiene traccia del tempo del primo giro di ogni pilota (sempre escluso dal grafico)
+// First lap of each rider (always left out of the chart)
 let firstLapTimes = {};
-// Tiene traccia di quali piloti hanno richiesto la visualizzazione del grafico
+// Riders whose chart has been opened at least once
 let chartRequested = {};
-// Tiene traccia delle istanze Chart.js attive, per poterle distruggere prima di ridisegnare
+// Live Chart.js instances, destroyed before redrawing
 let chartInstances = {};
+// State of the global "exclude lap 1" toggle
+let firstLapsExcluded = false;
+
+const CHART_RED = '#c80502';
+const CHART_INK = '#111111';
+const CHART_GRID = '#e4e4e4';
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.pilot[data-laps]').forEach(card => {
+        const pilotIndex = Number(card.dataset.pilotIndex);
+        initializeSelectedTimes(pilotIndex, JSON.parse(card.dataset.laps));
+    });
+});
 
 function initializeSelectedTimes(pilotIndex, lapTimes) {
     selectedLapTimes[pilotIndex] = [...lapTimes];
     firstLapTimes[pilotIndex] = lapTimes.length > 0 ? lapTimes[0] : null;
+    refreshPilot(pilotIndex);
+}
+
+// Recomputes stats, best-lap marker and (if open) chart for one rider
+function refreshPilot(pilotIndex) {
     calculateAverageTime(pilotIndex);
-    displayFastestAndSlowestLap(pilotIndex, lapTimes);
+    displayFastestAndSlowestLap(pilotIndex, selectedLapTimes[pilotIndex]);
+    renderChartForPilot(pilotIndex);
+}
+
+function setLapButton(buttonElement, included) {
+    buttonElement.classList.toggle('selected', included);
+    buttonElement.classList.toggle('unselected', !included);
+    buttonElement.setAttribute('aria-pressed', String(included));
 }
 
 function toggleLapTime(pilotIndex, lapTime, buttonElement) {
@@ -22,43 +47,33 @@ function toggleLapTime(pilotIndex, lapTime, buttonElement) {
     const index = selectedLapTimes[pilotIndex].indexOf(lapTime);
     if (index > -1) {
         selectedLapTimes[pilotIndex].splice(index, 1);
-        buttonElement.classList.remove('selected');
-        buttonElement.classList.add('unselected');
+        setLapButton(buttonElement, false);
     } else {
         selectedLapTimes[pilotIndex].push(lapTime);
-        buttonElement.classList.remove('unselected');
-        buttonElement.classList.add('selected');
+        setLapButton(buttonElement, true);
     }
-    calculateAverageTime(pilotIndex);
-    displayFastestAndSlowestLap(pilotIndex, selectedLapTimes[pilotIndex]);
-    // Aggiorna il grafico solo se il pilota lo ha già richiesto
-    renderChartForPilot(pilotIndex);
+    refreshPilot(pilotIndex);
 }
 
-// Mostra/nasconde il grafico di un pilota; lo disegna alla prima richiesta
+// Shows/hides a rider's chart; draws it the first time it is opened
 function toggleChart(pilotIndex, buttonElement) {
     const panel = document.getElementById(`chart-panel-${pilotIndex}`);
     if (!panel) return;
 
-    const isVisible = panel.classList.contains('visible');
+    const isVisible = panel.classList.toggle('visible');
+    buttonElement.textContent = isVisible ? 'Hide chart' : 'Show chart';
+    buttonElement.setAttribute('aria-expanded', String(isVisible));
 
     if (isVisible) {
-        panel.classList.remove('visible');
-        buttonElement.textContent = 'Mostra grafico';
-        buttonElement.setAttribute('aria-expanded', 'false');
-    } else {
-        panel.classList.add('visible');
-        buttonElement.textContent = 'Nascondi grafico';
-        buttonElement.setAttribute('aria-expanded', 'true');
         chartRequested[pilotIndex] = true;
         renderChartForPilot(pilotIndex);
     }
 }
 
-// Disegna (o ridisegna) il grafico di un pilota, escludendo sempre il primo giro
+// Draws (or redraws) a rider's chart, always leaving out lap 1
 function renderChartForPilot(pilotIndex) {
-    if (!chartRequested[pilotIndex]) {
-        return; // Il grafico non è mai stato richiesto: non c'è nulla da disegnare
+    if (!chartRequested[pilotIndex] || typeof Chart === 'undefined') {
+        return;
     }
 
     const times = (selectedLapTimes[pilotIndex] || []).filter(
@@ -69,16 +84,15 @@ function renderChartForPilot(pilotIndex) {
 
 function calculateAverageTime(pilotIndex) {
     const averageDisplay = document.getElementById(`average-time-${pilotIndex}`);
+    const laps = selectedLapTimes[pilotIndex];
 
-    if (!selectedLapTimes[pilotIndex] || selectedLapTimes[pilotIndex].length === 0) {
-        averageDisplay.innerText = 'Race pace: Non selezionato';
+    if (!laps || laps.length === 0) {
+        averageDisplay.textContent = '–';
         return;
     }
 
-    const total = selectedLapTimes[pilotIndex].reduce((sum, time) => sum + timeToSeconds(time), 0);
-    const average = total / selectedLapTimes[pilotIndex].length;
-
-    averageDisplay.innerText = 'Race pace: ' + formatTime(average);
+    const total = laps.reduce((sum, time) => sum + timeToSeconds(time), 0);
+    averageDisplay.textContent = formatTime(total / laps.length);
 }
 
 function timeToSeconds(time) {
@@ -89,20 +103,10 @@ function timeToSeconds(time) {
 function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60);
     const secs = (seconds % 60).toFixed(3);
-    return `${minutes}:${secs.padStart(5, '0')}`;
+    return `${minutes}:${secs.padStart(6, '0')}`;
 }
 
-function formatTimeWithMilliseconds(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    const ms = Math.round((seconds - Math.floor(seconds)) * 1000);
-    return `${minutes}:${secs.toString().padStart(2, '0')}:${ms.toString().padStart(3, '0')}`;
-}
-
-// Tiene traccia dello stato del pulsante globale "giro 1 per tutti"
-let firstLapsExcluded = false;
-
-// Interruttore globale: esclude o riabilita il giro 1 per tutti i piloti
+// Global toggle: excludes or re-includes lap 1 for every rider
 function toggleAllFirstLaps(buttonElement) {
     firstLapsExcluded = !firstLapsExcluded;
 
@@ -116,91 +120,80 @@ function toggleAllFirstLaps(buttonElement) {
         );
         const index = selectedLapTimes[pilotIndex].indexOf(firstLapTime);
 
-        if (firstLapsExcluded) {
-            // Escludi il giro 1, se non è già escluso
-            if (index > -1) {
-                selectedLapTimes[pilotIndex].splice(index, 1);
-            }
-            if (button) {
-                button.classList.remove('selected');
-                button.classList.add('unselected');
-            }
-        } else {
-            // Riabilita il giro 1, se non è già incluso
-            if (index === -1) {
-                selectedLapTimes[pilotIndex].unshift(firstLapTime);
-            }
-            if (button) {
-                button.classList.remove('unselected');
-                button.classList.add('selected');
-            }
+        if (firstLapsExcluded && index > -1) {
+            selectedLapTimes[pilotIndex].splice(index, 1);
+        } else if (!firstLapsExcluded && index === -1) {
+            selectedLapTimes[pilotIndex].unshift(firstLapTime);
         }
+        if (button) setLapButton(button, !firstLapsExcluded);
 
-        calculateAverageTime(pilotIndex);
-        displayFastestAndSlowestLap(pilotIndex, selectedLapTimes[pilotIndex]);
-        renderChartForPilot(pilotIndex);
+        refreshPilot(pilotIndex);
     });
 
     buttonElement.textContent = firstLapsExcluded
-        ? 'Riabilita il giro 1 per tutti i piloti'
-        : 'Escludi il giro 1 per tutti i piloti';
+        ? 'Include lap 1 for all riders'
+        : 'Exclude lap 1 for all riders';
     buttonElement.setAttribute('aria-pressed', String(firstLapsExcluded));
 }
 
 function drawChart(pilotIndex, lapTimes) {
     const ctx = document.getElementById(`chart-${pilotIndex}`).getContext('2d');
 
-    // Distrugge l'istanza precedente, se presente, prima di ridisegnare sullo stesso canvas
     if (chartInstances[pilotIndex]) {
         chartInstances[pilotIndex].destroy();
     }
 
-    // Converte i tempi in secondi
-    const lapTimesInSeconds = lapTimes.map(time => timeToSeconds(time));
+    // Label each point with its real lap number, so excluded laps leave a visible gap in the numbering
+    const rows = document.querySelectorAll(`.pilot[data-pilot-index="${pilotIndex}"] .lap-time`);
+    const lapNumberByTime = {};
+    rows.forEach(row => { lapNumberByTime[row.dataset.time] ??= Number(row.dataset.lapIndex) + 1; });
+
+    const ordered = [...lapTimes].sort(
+        (a, b) => (lapNumberByTime[a] ?? 0) - (lapNumberByTime[b] ?? 0)
+    );
 
     chartInstances[pilotIndex] = new Chart(ctx, {
         type: 'line',
         data: {
-            labels: lapTimes.map((_, index) => `Lap ${index + 1}`),
+            labels: ordered.map(time => `L${lapNumberByTime[time] ?? '?'}`),
             datasets: [{
-                label: 'Lap Times (mm:ss:ms)',
-                data: lapTimesInSeconds,
-                borderColor: 'rgba(75, 192, 192, 1)',
+                label: 'Lap time',
+                data: ordered.map(timeToSeconds),
+                borderColor: CHART_RED,
+                backgroundColor: CHART_RED,
+                pointBackgroundColor: '#ffffff',
+                pointBorderColor: CHART_RED,
+                pointRadius: 3,
+                pointHoverRadius: 5,
                 borderWidth: 2,
                 fill: false,
-                tension: 0.1
+                tension: 0.15
             }]
         },
         options: {
-            scales: {
-                x: {
-                    title: {
-                        display: true,
-                        text: 'Laps'
-                    }
-                },
-                y: {
-                    title: {
-                        display: true,
-                        text: 'Laptime (mm:ss:ms)',
-                    },
-                    ticks: {
-                        callback: function(value) {
-                            return formatTimeWithMilliseconds(value); // Formatta i valori sull'asse Y
-                        }
+            animation: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#000000',
+                    titleColor: '#ffffff',
+                    bodyColor: '#ffffff',
+                    displayColors: false,
+                    callbacks: {
+                        title: items => items[0].label.replace('L', 'Lap '),
+                        label: item => formatTime(item.raw)
                     }
                 }
             },
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        title: function(tooltipItem) {
-                            return `Lap ${tooltipItem[0].label}`;
-                        },
-                        label: function(tooltipItem) {
-                            return `Time: ${formatTimeWithMilliseconds(tooltipItem.raw)}`;
-                        }
-                    }
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { color: CHART_INK, autoSkip: true, maxRotation: 0 }
+                },
+                y: {
+                    grid: { color: CHART_GRID },
+                    border: { display: false },
+                    ticks: { color: CHART_INK, callback: value => formatTime(value) }
                 }
             }
         }
@@ -210,17 +203,139 @@ function drawChart(pilotIndex, lapTimes) {
 function displayFastestAndSlowestLap(pilotIndex, lapTimes) {
     const fastestLapDisplay = document.getElementById(`fastest-lap-${pilotIndex}`);
     const slowestLapDisplay = document.getElementById(`slowest-lap-${pilotIndex}`);
+    const rows = document.querySelectorAll(`.pilot[data-pilot-index="${pilotIndex}"] .lap-time`);
+    rows.forEach(row => row.classList.remove('is-best'));
 
     if (!lapTimes || lapTimes.length === 0) {
-        fastestLapDisplay.innerText = 'Fastest lap: N/A';
-        slowestLapDisplay.innerText = 'Slowest lap: N/A';
+        fastestLapDisplay.textContent = '–';
+        slowestLapDisplay.textContent = '–';
         return;
     }
 
-    const lapTimesInSeconds = lapTimes.map(time => timeToSeconds(time));
-    const fastestLapTime = Math.min(...lapTimesInSeconds);
-    const slowestLapTime = Math.max(...lapTimesInSeconds);
+    const seconds = lapTimes.map(timeToSeconds);
+    const fastest = Math.min(...seconds);
+    const slowest = Math.max(...seconds);
 
-    fastestLapDisplay.innerText = 'Fastest lap: ' + formatTime(fastestLapTime);
-    slowestLapDisplay.innerText = 'Slowest lap: ' + formatTime(slowestLapTime);
+    fastestLapDisplay.textContent = formatTime(fastest);
+    slowestLapDisplay.textContent = formatTime(slowest);
+
+    // Highlight the best lap among the included ones
+    const bestRow = [...rows].find(row =>
+        !row.querySelector('button.unselected') && timeToSeconds(row.dataset.time) === fastest
+    );
+    if (bestRow) bestRow.classList.add('is-best');
 }
+
+// ---------------------------------------------------------------------------
+// Track layout: trim the empty margins of the SVG so the track fills its box.
+// The official layouts are square SVGs with the circuit drawn somewhere inside,
+// so a fixed CSS crop would cut some of them. Instead we draw the SVG on a
+// canvas, find the bounding box of what is actually drawn, and tighten the
+// SVG's viewBox to it. The result stays a vector and is never cut.
+// If anything fails, the original (whole) image is simply left in place.
+// ---------------------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('img[data-autocrop]').forEach(img => {
+        if (img.src.includes('/svg?')) trimSvgMargins(img).catch(() => {});
+    });
+});
+
+async function trimSvgMargins(img) {
+    const text = await (await fetch(img.src)).text();
+    const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    if (svg.nodeName.toLowerCase() !== 'svg') return;
+
+    // Current coordinate system: viewBox, or width/height as a fallback
+    let [vx, vy, vw, vh] = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if ([vx, vy, vw, vh].some(n => !Number.isFinite(n)) || !vw || !vh) {
+        vx = 0; vy = 0;
+        vw = parseFloat(svg.getAttribute('width'));
+        vh = parseFloat(svg.getAttribute('height'));
+        if (!vw || !vh) return;
+    }
+
+    // Render at a fixed resolution to measure the drawing
+    const scale = 800 / Math.max(vw, vh);
+    const W = Math.round(vw * scale), H = Math.round(vh * scale);
+    svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+    svg.setAttribute('width', W);
+    svg.setAttribute('height', H);
+
+    const pixels = await rasterize(svg, W, H);
+    const box = opaqueBounds(pixels, W, H);
+    if (!box) return;
+
+    // Small breathing room around the track, then back to SVG units
+    const pad = Math.round(Math.max(W, H) * 0.02);
+    const x0 = Math.max(0, box.x0 - pad), y0 = Math.max(0, box.y0 - pad);
+    const x1 = Math.min(W, box.x1 + pad), y1 = Math.min(H, box.y1 + pad);
+    const nx = vx + x0 / scale, ny = vy + y0 / scale;
+    const nw = (x1 - x0) / scale, nh = (y1 - y0) / scale;
+
+    svg.setAttribute('viewBox', `${nx} ${ny} ${nw} ${nh}`);
+    svg.setAttribute('width', Math.round(x1 - x0));
+    svg.setAttribute('height', Math.round(y1 - y0));
+
+    const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+    img.src = URL.createObjectURL(blob);
+}
+
+function rasterize(svg, W, H) {
+    return new Promise((resolve, reject) => {
+        const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+        const url = URL.createObjectURL(blob);
+        const probe = new Image();
+        probe.onload = () => {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = W;
+                canvas.height = H;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(probe, 0, 0, W, H);
+                resolve(ctx.getImageData(0, 0, W, H).data);
+            } catch (err) {
+                reject(err);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        };
+        probe.onerror = () => { URL.revokeObjectURL(url); reject(new Error('SVG render failed')); };
+        probe.src = url;
+    });
+}
+
+// Bounding box of the non-transparent pixels, or null if the image is empty
+function opaqueBounds(data, W, H) {
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            if (data[(y * W + x) * 4 + 3] > 8) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+        }
+    }
+    return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+}
+
+// ---------------------------------------------------------------------------
+// Previous / next round: show that the next analysis is loading
+// ---------------------------------------------------------------------------
+document.addEventListener('click', event => {
+    const link = event.target.closest('a[data-race-nav]');
+    if (!link) return;
+    link.classList.add('is-loading');
+    const label = link.querySelector('.race-nav-label');
+    if (label) label.textContent = 'Loading…';
+});
+
+// Coming back with the browser's Back button: undo the loading state
+window.addEventListener('pageshow', () => {
+    document.querySelectorAll('a[data-race-nav].is-loading').forEach(link => {
+        link.classList.remove('is-loading');
+        const label = link.querySelector('.race-nav-label');
+        if (label) label.textContent = link.classList.contains('race-nav-prev') ? 'Previous round' : 'Next round';
+    });
+});

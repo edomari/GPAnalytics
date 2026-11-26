@@ -26,6 +26,7 @@
 - Flask (Web Framework)
 - Requests & urllib3 (API fetching & connection pooling)
 - pypdf (PDF parsing & text extraction)
+- Pillow (downscales the official rider/team images to lightweight WebP thumbnails)
 
 **Frontend:**
 - HTML5 / CSS3 (Custom styling, CSS Variables, Flexbox/Grid)

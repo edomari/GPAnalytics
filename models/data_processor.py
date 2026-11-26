@@ -3,15 +3,34 @@ Extraction and analysis of lap times from MotoGP analysis PDFs.
 """
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Tuple
 
 from pypdf import PdfReader
 
 from exceptions import DataNotFoundError
 from utils import http_client
-from utils.riders import get_riders_info, get_rider_visuals
+from utils.riders import get_riders_info, get_riders_visuals
 
 logger = logging.getLogger(__name__)
+
+# Lap time in the minute'seconds.milliseconds format (e.g. 1'56.626)
+_LAP_TIME_RE = re.compile(r"(\d{1,2})'(\d{2}\.\d{3})")
+
+def parse_pdf_url(pdf_url: str) -> Tuple[int, str]:
+    """
+    Extracts the year and GP acronym from a results PDF URL,
+    e.g. .../files/results/2026/THA/MotoGP/RAC/Analysis.pdf -> (2026, "THA").
+
+    :raises DataNotFoundError: If the year or GP cannot be extracted from the URL.
+    """
+    parts = pdf_url.rstrip("/").split("/")
+    try:
+        idx = parts.index("results")
+        return int(parts[idx + 1]), parts[idx + 2]
+    except (ValueError, IndexError) as exc:
+        raise DataNotFoundError(f"Unable to extract year/GP from URL: {pdf_url}") from exc
+
 
 class SessionAnalyzer:
     """
@@ -30,23 +49,8 @@ class SessionAnalyzer:
         self.year, self.gp_name = self._parse_url()
 
     def _parse_url(self) -> Tuple[int, str]:
-        """
-        Extracts the year and GP acronym from the PDF URL saved in self.pdf_url.
-
-        :return: A tuple containing the year and the GP name.
-        :rtype: Tuple[int, str]
-        :raises DataNotFoundError: If the year or GP cannot be extracted from the URL.
-        """
-        parts = self.pdf_url.rstrip("/").split("/")
-        try:
-            idx = parts.index("results")
-            year = int(parts[idx + 1])
-            gp_name = parts[idx + 2]
-            return year, gp_name
-        except (ValueError, IndexError) as exc:
-            raise DataNotFoundError(
-                f"Unable to extract year/GP from URL: {self.pdf_url}"
-            ) from exc
+        """Extracts the year and GP acronym from self.pdf_url (see parse_pdf_url)."""
+        return parse_pdf_url(self.pdf_url)
 
     def _extract_all_text(self) -> str:
         """
@@ -84,12 +88,9 @@ class SessionAnalyzer:
         :rtype: List[str]
         """
         lap_times = []
-        # Pattern that searches exactly for the minute'seconds.milliseconds format
-        pattern = re.compile(r"(\d{1,2})'(\d{2}\.\d{3})")
-
         for line in text_block.splitlines():
             # search() finds only the first occurrence in the string, ignoring everything else
-            match = pattern.search(line)
+            match = _LAP_TIME_RE.search(line)
             if match:
                 lap_times.append(f"{match.group(1)}:{match.group(2)}")
 
@@ -104,11 +105,17 @@ class SessionAnalyzer:
         :rtype: dict
         :raises DataNotFoundError: If the entry list is unavailable for the event.
         """
-        text = self._extract_all_text()
-        #print(text)
+        # The PDF (download + parse) and the rider API calls are independent:
+        # run them at the same time instead of one after the other.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            text_future = pool.submit(self._extract_all_text)
 
-        riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year)
-        #print(riders)
+            riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year)
+            # All profiles are fetched in parallel, while the PDF is still being parsed
+            visuals_by_uuid = get_riders_visuals((r.id for r in riders), self.year)
+
+            text = text_future.result()
+
         if not riders:
             raise DataNotFoundError(
                 f"No entry list available for the event {self.gp_name} {self.year}"
@@ -149,7 +156,7 @@ class SessionAnalyzer:
 
             if lap_times:
                 rider_uuid = rider_uuid_by_name.get(name, "")
-                visuals = get_rider_visuals(rider_uuid, self.year)
+                visuals = visuals_by_uuid.get(rider_uuid, {})
                 pilots_data.append({
                     "name":    name,
                     "times":   lap_times,
