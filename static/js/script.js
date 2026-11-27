@@ -30,6 +30,7 @@ function initializeSelectedTimes(pilotIndex, lapTimes) {
 function refreshPilot(pilotIndex) {
     calculateAverageTime(pilotIndex);
     displayFastestAndSlowestLap(pilotIndex, selectedLapTimes[pilotIndex]);
+    highlightBestSectors(pilotIndex);
     renderChartForPilot(pilotIndex);
 }
 
@@ -224,6 +225,45 @@ function displayFastestAndSlowestLap(pilotIndex, lapTimes) {
         !row.querySelector('button.unselected') && timeToSeconds(row.dataset.time) === fastest
     );
     if (bestRow) bestRow.classList.add('is-best');
+}
+
+// Sector time ("28.615" or, after a long pit stop, "2:34.760") in seconds
+function sectorToSeconds(value) {
+    return value.includes(':') ? timeToSeconds(value) : parseFloat(value);
+}
+
+// Highlights the rider's best time in each sector (T1..T4) among the included laps,
+// and shows the ideal lap: the sum of those best sectors
+function highlightBestSectors(pilotIndex) {
+    const card = document.querySelector(`.pilot[data-pilot-index="${pilotIndex}"]`);
+    if (!card) return;
+
+    const cells = [...card.querySelectorAll('.sector')];
+    cells.forEach(cell => cell.classList.remove('is-best-sector'));
+
+    const best = {};
+    const included = cells.filter(cell =>
+        cell.dataset.value && !cell.closest('.lap-time').querySelector('button.unselected')
+    );
+    included.forEach(cell => {
+        const seconds = sectorToSeconds(cell.dataset.value);
+        const sector = cell.dataset.sector;
+        if (!(sector in best) || seconds < best[sector]) best[sector] = seconds;
+    });
+    included.forEach(cell => {
+        if (sectorToSeconds(cell.dataset.value) === best[cell.dataset.sector]) {
+            cell.classList.add('is-best-sector');
+        }
+    });
+
+    // Ideal lap: only when every sector has a time among the included laps
+    const idealDisplay = document.getElementById(`ideal-lap-${pilotIndex}`);
+    if (!idealDisplay) return;
+    const sectorCount = card.querySelectorAll('.lap-head .lap-sectors span').length;
+    const bests = Object.values(best);
+    idealDisplay.textContent = sectorCount > 0 && bests.length === sectorCount
+        ? formatTime(bests.reduce((sum, s) => sum + s, 0))
+        : '–';
 }
 
 // ---------------------------------------------------------------------------

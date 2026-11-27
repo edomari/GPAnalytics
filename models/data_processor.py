@@ -3,8 +3,9 @@ Extraction and analysis of lap times from MotoGP analysis PDFs.
 """
 import logging
 import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from pypdf import PdfReader
 
@@ -16,6 +17,42 @@ logger = logging.getLogger(__name__)
 
 # Lap time in the minute'seconds.milliseconds format (e.g. 1'56.626)
 _LAP_TIME_RE = re.compile(r"(\d{1,2})'(\d{2}\.\d{3})")
+
+# Number of sectors (T1..T4) in a MotoGP analysis
+SECTOR_COUNT = 4
+# Lap number right after the lap time: glued ("1'54.9671 ...") or spaced ("2'00.529 1 ...")
+_LAP_NUMBER_RE = re.compile(r"^\s*\d{1,3}(?=\s)")
+# Top speed glued to the following sector ("345.027.634" -> "345.0 27.634")
+_GLUED_SPEED_RE = re.compile(r"(\d{2,3}\.\d)(?=\d{1,2}\.\d{3})")
+# A sector time: seconds ("28.615") or, after a long pit stop, minutes too ("2'34.760")
+_SECTOR_RE = re.compile(r"^(?:(\d{1,2})')?(\d{1,2}\.\d{3})$")
+
+
+def parse_sectors(rest: str) -> List[Optional[str]]:
+    """
+    Parses the sector times that follow the lap time on an analysis PDF line.
+
+    The line holds T1 T2 T3, the top speed (one decimal, sometimes glued to T4 or
+    missing), an optional "P" (pit lane) and T4, plus cancellation markers ("*").
+    Laps cut short (e.g. entering the pits) may have fewer sectors: the missing
+    ones are returned as None.
+
+    :param rest: The text of the line after the lap time.
+    :return: SECTOR_COUNT sector strings ("28.615" or "2:34.760") or None.
+    """
+    rest = _LAP_NUMBER_RE.sub("", rest, count=1)
+    rest = _GLUED_SPEED_RE.sub(r"\1 ", rest)
+    rest = re.sub(r"[P*]+", " ", rest)
+
+    sectors: List[Optional[str]] = []
+    for token in rest.split():
+        match = _SECTOR_RE.match(token)
+        if match:
+            minutes, seconds = match.groups()
+            sectors.append(f"{minutes}:{seconds.zfill(6)}" if minutes else seconds)
+    sectors = sectors[:SECTOR_COUNT]
+    return sectors + [None] * (SECTOR_COUNT - len(sectors))
+
 
 def parse_pdf_url(pdf_url: str) -> Tuple[int, str]:
     """
@@ -30,6 +67,47 @@ def parse_pdf_url(pdf_url: str) -> Tuple[int, str]:
         return int(parts[idx + 1]), parts[idx + 2]
     except (ValueError, IndexError) as exc:
         raise DataNotFoundError(f"Unable to extract year/GP from URL: {pdf_url}") from exc
+
+
+def _strip_accents(value: str) -> str:
+    """
+    Removes diacritics (e.g. 'Raúl' -> 'Raul') so API and PDF spellings compare equal.
+    Length-preserving (one char in, one char out), so positions found in the
+    result are valid in the original text too.
+    """
+    out = []
+    for c in value:
+        decomposed = unicodedata.normalize("NFD", c)
+        out.append(decomposed[0] if len(decomposed) > 1 and all(
+            unicodedata.combining(x) for x in decomposed[1:]) else c)
+    return "".join(out)
+
+
+def _rider_patterns(rider) -> List[re.Pattern]:
+    """
+    Builds the regexes that locate a rider's header in the analysis PDF, strictest first.
+
+    Headers look like "SPARaul FERNANDEZ22nd" or "SPA Raul FERNANDEZ": the first name
+    is capitalised (case-sensitive match) and must start a word, i.e. not be preceded
+    by a lowercase letter. This stops "Au...FERNANDEZ" (Augusto) matching inside
+    "Raul FERNANDEZ". The surname is matched case-insensitively, since the PDF upper-cases it.
+    """
+    name = _strip_accents(rider.name).strip()
+    surname = _strip_accents(rider.surname).strip()
+    if not name or not surname:
+        return []
+
+    start = r"(?<![a-z])"
+    surname_re = r"\s+".join(re.escape(part) for part in surname.split())
+    first_surname = re.escape(surname.split()[0])
+
+    return [
+        # Full first name + full surname, on the same line
+        re.compile(rf"{start}{re.escape(name)}[^\S\n]+(?i:{surname_re})(?![a-z])"),
+        # Fallback for name variants (e.g. "Alex" vs "Alexander"): first-name prefix
+        # + first surname word, still on the same line
+        re.compile(rf"{start}{re.escape(name[:2])}[^\n]*?(?i:{first_surname})(?![a-z])"),
+    ]
 
 
 class SessionAnalyzer:
@@ -75,26 +153,61 @@ class SessionAnalyzer:
 
         return text
 
-    def _extract_lap_times_strings(self, text_block: str) -> List[str]:
+    def _extract_laps(self, text_block: str) -> Tuple[List[str], List[List[Optional[str]]]]:
         """
-        Extracts lap times from a rider's specific text block by processing it line by line.
-        Looks only for the first occurrence of a time (e.g., 1'56.626) on each line.
-        This automatically handles cases where sectors are missing or the lap number
-        is concatenated to the milliseconds (e.g., 1'56.9737).
+        Extracts lap times and sector times from a rider's text block, line by line.
+        The first time on a line (e.g. 1'56.626) is the lap time, even when the lap
+        number is concatenated to the milliseconds (e.g. 1'56.9737); the sector
+        times follow it (see parse_sectors).
 
         :param text_block: The raw text block for a specific rider.
-        :type text_block: str
-        :return: A list of formatted lap time strings.
-        :rtype: List[str]
+        :return: The lap time strings ("1:56.626") and, for each lap, its sectors.
         """
-        lap_times = []
+        lap_times: List[str] = []
+        sectors: List[List[Optional[str]]] = []
         for line in text_block.splitlines():
-            # search() finds only the first occurrence in the string, ignoring everything else
             match = _LAP_TIME_RE.search(line)
             if match:
                 lap_times.append(f"{match.group(1)}:{match.group(2)}")
+                sectors.append(parse_sectors(line[match.end():]))
 
-        return lap_times
+        return lap_times, sectors
+
+    @staticmethod
+    def _locate_riders(text: str, riders) -> List[Tuple[int, str]]:
+        """
+        Finds where each rider's block starts in the PDF text.
+
+        Every rider is first tried with the strict pattern; looser patterns are used only
+        for riders still unresolved, and never on a header already claimed by another
+        rider, so two riders can't share the same block.
+
+        :return: (position, full_name) pairs sorted by position.
+        """
+        text = _strip_accents(text)
+        patterns = {rider.full_name: _rider_patterns(rider) for rider in riders}
+        found: dict = {}
+        claimed_lines: set = set()
+
+        def line_of(pos: int) -> int:
+            return text.count("\n", 0, pos)
+
+        for level in range(2):
+            for rider in riders:
+                if rider.full_name in found or len(patterns[rider.full_name]) <= level:
+                    continue
+                for match in patterns[rider.full_name][level].finditer(text):
+                    line = line_of(match.start())
+                    if line not in claimed_lines:
+                        found[rider.full_name] = match.start()
+                        claimed_lines.add(line)
+                        break
+
+        for rider in riders:
+            if rider.full_name not in found:
+                logger.debug("Rider not found in PDF: %s", rider.full_name)
+
+        return sorted(((pos, name) for name, pos in found.items()), key=lambda item: item[0])
 
     def process_data(self) -> dict:
         """
@@ -125,23 +238,7 @@ class SessionAnalyzer:
         rider_uuid_by_name = {rider.full_name: rider.id for rider in riders}
 
         # 1. Find the riders' positions within the text
-        pilot_positions: List[Tuple[int, str]] = []
-        for rider in riders:
-            first_two_name = rider.name[:2]
-
-            surname_parts = rider.surname.split()
-            surname_key = surname_parts[0] if surname_parts else rider.name
-
-            pattern_str = rf"{re.escape(first_two_name)}.*{re.escape(surname_key)}"
-            pattern = re.compile(pattern_str, re.IGNORECASE)
-
-            match = pattern.search(text)
-            if match:
-                pilot_positions.append((match.start(), rider.full_name))
-            else:
-                logger.debug("Pattern not found for: %s...%s", first_two_name, surname_key)
-
-        pilot_positions.sort(key=lambda item: item[0])
+        pilot_positions = self._locate_riders(text, riders)
 
         # 2. Extract lap times and visuals for each rider
         pilots_data = []
@@ -152,7 +249,7 @@ class SessionAnalyzer:
                 else len(text)
             )
             pilot_block = text[start_idx:end_idx]
-            lap_times = self._extract_lap_times_strings(pilot_block)
+            lap_times, sectors = self._extract_laps(pilot_block)
 
             if lap_times:
                 rider_uuid = rider_uuid_by_name.get(name, "")
@@ -160,6 +257,7 @@ class SessionAnalyzer:
                 pilots_data.append({
                     "name":    name,
                     "times":   lap_times,
+                    "sectors": sectors,
                     "visuals": visuals,
                 })
 

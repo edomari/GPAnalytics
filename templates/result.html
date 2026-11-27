@@ -103,6 +103,10 @@
                         <span class="stat-label">Race pace</span>
                         <span class="stat-value" id="average-time-{{ pilot_index }}">–</span>
                     </div>
+                    <div class="stat stat-ideal" title="Sum of the best T1–T4 among the selected laps">
+                        <span class="stat-label">Ideal lap</span>
+                        <span class="stat-value" id="ideal-lap-{{ pilot_index }}">–</span>
+                    </div>
                     <div class="stat stat-best">
                         <span class="stat-label">Best</span>
                         <span class="stat-value" id="fastest-lap-{{ pilot_index }}">–</span>
@@ -114,10 +118,30 @@
                 </div>
 
                 <div class="laps-list">
+                    {% if pilot.sectors %}
+                    <div class="lap-head" aria-hidden="true">
+                        <span>Lap</span>
+                        <span class="lap-sectors">
+                            {% for n in range(pilot.sectors[0] | length) %}<span>T{{ n + 1 }}</span>{% endfor %}
+                        </span>
+                        <span></span>
+                    </div>
+                    {% endif %}
                     {% for lap in pilot.times %}
+                    {% set lap_sectors = pilot.sectors[loop.index0] if pilot.sectors else [] %}
                     <div class="lap-time" data-lap-index="{{ loop.index0 }}" data-time="{{ lap }}">
                         <span class="lap-label">Lap {{ loop.index }}</span>
-                        <span class="lap-value">{{ lap }}</span>
+                        <span class="lap-main">
+                            <span class="lap-value">{{ lap }}</span>
+                            {% if lap_sectors %}
+                            <span class="lap-sectors">
+                                {% for s in lap_sectors %}
+                                <span class="sector" data-sector="{{ loop.index0 }}"{% if s %} data-value="{{ s }}"{% endif %}
+                                      title="T{{ loop.index }}">{{ s or '–' }}</span>
+                                {% endfor %}
+                            </span>
+                            {% endif %}
+                        </span>
                         <button class="selected"
                                 aria-label="Include or exclude lap {{ loop.index }} from race pace"
                                 onclick="toggleLapTime({{ pilot_index }}, '{{ lap }}', this)"></button>

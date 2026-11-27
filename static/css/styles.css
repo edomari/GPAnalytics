@@ -683,9 +683,10 @@ body {
 }
 
 /* Stat tiles */
+/* 2x2: race pace + ideal lap on top, best + worst lap below */
 .stat-strip {
     display: grid;
-    grid-template-columns: 1.3fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     border-bottom: 1px solid var(--grey-200);
 }
 
@@ -696,7 +697,8 @@ body {
     gap: 0.15rem;
 }
 
-.stat + .stat { border-left: 1px solid var(--grey-200); }
+.stat:nth-child(even) { border-left: 1px solid var(--grey-200); }
+.stat:nth-child(n + 3) { border-top: 1px solid var(--grey-200); }
 
 .stat-label {
     font-family: var(--font-display);
@@ -719,10 +721,11 @@ body {
 .stat-pace .stat-label { color: var(--grey-300); }
 .stat-pace .stat-value { color: var(--white); font-size: 1.3rem; }
 .stat-best .stat-value { color: var(--red); }
+.stat-ideal .stat-value { color: var(--red); font-size: 1.3rem; }
 
 /* Lap list */
 .laps-list {
-    max-height: 300px;
+    max-height: 380px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--grey-300) transparent;
@@ -738,6 +741,50 @@ body {
 }
 
 .lap-time:nth-child(even) { background: #fafafa; }
+
+/* Column header of the lap list (sector names), stays visible while scrolling */
+.lap-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 4rem 1fr 1.35rem;
+    gap: 0.75rem;
+    padding: 0.3rem 1rem;
+    background: var(--white);
+    border-bottom: 1px solid var(--grey-200);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--grey-500);
+}
+
+.lap-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+/* Sector times (T1..T4) under each lap time */
+.lap-sectors {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.25rem;
+}
+
+.sector {
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--grey-700);
+    white-space: nowrap;
+}
+
+/* Best time of each sector among the selected laps */
+.sector.is-best-sector { color: var(--red); font-weight: 700; }
 
 .lap-label {
     font-family: var(--font-display);
@@ -757,7 +804,8 @@ body {
 
 /* Excluded laps are greyed out and struck through */
 .lap-time:has(button.unselected) .lap-label,
-.lap-time:has(button.unselected) .lap-value {
+.lap-time:has(button.unselected) .lap-value,
+.lap-time:has(button.unselected) .sector {
     color: var(--grey-300);
     text-decoration: line-through;
 }
