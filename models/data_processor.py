@@ -11,7 +11,12 @@ from pypdf import PdfReader
 
 from exceptions import DataNotFoundError
 from utils import http_client
-from utils.riders import get_riders_info, get_riders_visuals
+from utils.riders import (
+    RACE_SESSION_TYPES,
+    get_race_classification,
+    get_riders_info,
+    get_riders_visuals,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -220,14 +225,20 @@ class SessionAnalyzer:
         """
         # The PDF (download + parse) and the rider API calls are independent:
         # run them at the same time instead of one after the other.
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        is_race = self.session_type in RACE_SESSION_TYPES
+        with ThreadPoolExecutor(max_workers=2) as pool:
             text_future = pool.submit(self._extract_all_text)
+            # Races: official finishing order and gaps (total times aren't in the analysis)
+            classification_future = pool.submit(
+                get_race_classification, self.session_id
+            ) if is_race else None
 
             riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year)
             # All profiles are fetched in parallel, while the PDF is still being parsed
             visuals_by_uuid = get_riders_visuals((r.id for r in riders), self.year)
 
             text = text_future.result()
+            classification = classification_future.result() if classification_future else {}
 
         if not riders:
             raise DataNotFoundError(
@@ -259,11 +270,14 @@ class SessionAnalyzer:
                     "times":   lap_times,
                     "sectors": sectors,
                     "visuals": visuals,
+                    # Race only: position, status and gaps (None if unavailable)
+                    "result":  classification.get(rider_uuid),
                 })
 
         return {
             "year": self.year,
             "gp_name": self.gp_name,
             "session_type": self.session_type,
+            "is_race": is_race,
             "pilots": pilots_data
         }

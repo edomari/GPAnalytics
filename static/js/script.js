@@ -13,7 +13,11 @@ const CHART_RED = '#c80502';
 const CHART_INK = '#111111';
 const CHART_GRID = '#e4e4e4';
 
+// Lap-by-lap comparison: indexes of riders A and B, and their chart instances
+const compareState = { a: null, b: null, lapsChart: null, gapChart: null };
+
 document.addEventListener('DOMContentLoaded', () => {
+    initComparison();
     document.querySelectorAll('.pilot[data-laps]').forEach(card => {
         const pilotIndex = Number(card.dataset.pilotIndex);
         initializeSelectedTimes(pilotIndex, JSON.parse(card.dataset.laps));
@@ -32,6 +36,7 @@ function refreshPilot(pilotIndex) {
     displayFastestAndSlowestLap(pilotIndex, selectedLapTimes[pilotIndex]);
     highlightBestSectors(pilotIndex);
     renderChartForPilot(pilotIndex);
+    if (pilotIndex === compareState.a || pilotIndex === compareState.b) renderComparison();
 }
 
 function setLapButton(buttonElement, included) {
@@ -379,3 +384,238 @@ window.addEventListener('pageshow', () => {
         if (label) label.textContent = link.classList.contains('race-nav-prev') ? 'Previous round' : 'Next round';
     });
 });
+
+// ---------------------------------------------------------------------------
+// Lap-by-lap comparison between two riders
+// ---------------------------------------------------------------------------
+const COMPARE_COLORS = { a: CHART_RED, b: CHART_INK };
+
+function initComparison() {
+    const section = document.querySelector('.compare');
+    if (!section) return;
+    const selects = { a: document.getElementById('compare-a'), b: document.getElementById('compare-b') };
+    const update = () => {
+        compareState.a = Number(selects.a.value);
+        compareState.b = Number(selects.b.value);
+        renderComparison();
+    };
+    selects.a.addEventListener('change', update);
+    selects.b.addEventListener('change', update);
+    update();
+}
+
+// Lap times, sectors and lap selection of one rider, read from their card
+function comparisonRider(pilotIndex) {
+    const card = document.querySelector(`.pilot[data-pilot-index="${pilotIndex}"]`);
+    if (!card) return null;
+    const times = JSON.parse(card.dataset.laps || '[]');
+    const sectors = JSON.parse(card.dataset.sectors || '[]');
+    const included = times.map((_, lap) =>
+        !card.querySelector(`.lap-time[data-lap-index="${lap}"] button.unselected`)
+    );
+    return { name: card.dataset.name || `Rider ${pilotIndex + 1}`, times, sectors, included };
+}
+
+// "Marc Marquez" -> "MARQUEZ" (short label for table headers and gaps)
+function shortName(name) {
+    const parts = name.trim().split(/\s+/);
+    return (parts.length > 1 ? parts.slice(1).join(' ') : parts[0]).toUpperCase();
+}
+
+// Cell for a difference B - A: shows how much faster the quicker rider was,
+// coloured like that rider (A red, B black)
+function deltaCell(diff, names, tag = 'td') {
+    const cell = document.createElement(tag);
+    if (diff == null || !Number.isFinite(diff)) {
+        cell.textContent = '–';
+        return cell;
+    }
+    const abs = Math.abs(diff);
+    if (abs < 0.0005) {
+        cell.textContent = '0.000';
+        return cell;
+    }
+    cell.textContent = abs.toFixed(3);
+    cell.className = diff > 0 ? 'faster-a' : 'faster-b';
+    cell.title = `${diff > 0 ? names[0] : names[1]} faster by ${abs.toFixed(3)}s`;
+    return cell;
+}
+
+function renderComparison() {
+    const section = document.querySelector('.compare');
+    if (!section || compareState.a == null) return;
+    const A = comparisonRider(compareState.a);
+    const B = comparisonRider(compareState.b);
+    if (!A || !B) return;
+    const isRace = section.dataset.isRace === 'true';
+
+    const nameA = shortName(A.name), nameB = shortName(B.name);
+    section.querySelectorAll('.compare-name-a').forEach(el => { el.textContent = nameA; });
+    section.querySelectorAll('.compare-name-b').forEach(el => { el.textContent = nameB; });
+
+    // Table: one row per lap, up to the longest of the two
+    const tbody = document.getElementById('compare-rows');
+    tbody.replaceChildren();
+    const lapCount = Math.max(A.times.length, B.times.length);
+    let cumA = 0, cumB = 0;
+    const gapSeries = [];
+
+    for (let lap = 0; lap < lapCount; lap++) {
+        const tA = A.times[lap], tB = B.times[lap];
+        const sA = tA ? timeToSeconds(tA) : null;
+        const sB = tB ? timeToSeconds(tB) : null;
+        const row = document.createElement('tr');
+        if ((tA && !A.included[lap]) || (tB && !B.included[lap])) row.classList.add('is-excluded');
+
+        const lapCell = document.createElement('th');
+        lapCell.scope = 'row';
+        lapCell.textContent = lap + 1;
+        row.appendChild(lapCell);
+
+        [[tA, sA, sB, 'col-a'], [tB, sB, sA, 'col-b']].forEach(([time, own, other, cls]) => {
+            const cell = document.createElement('td');
+            cell.className = cls;
+            cell.textContent = time || '–';
+            if (own != null && other != null && own < other) cell.classList.add('is-faster');
+            row.appendChild(cell);
+        });
+
+        row.appendChild(deltaCell(sA != null && sB != null ? sB - sA : null, [nameA, nameB]));
+
+        // Sector differences
+        const sectorsCell = document.createElement('td');
+        sectorsCell.className = 'col-sectors';
+        const secA = A.sectors[lap] || [], secB = B.sectors[lap] || [];
+        const sectorCount = Math.max(secA.length, secB.length);
+        const sectorWrap = document.createElement('span');
+        sectorWrap.className = 'compare-sectors';
+        for (let n = 0; n < sectorCount; n++) {
+            const diff = secA[n] && secB[n] ? sectorToSeconds(secB[n]) - sectorToSeconds(secA[n]) : null;
+            const span = deltaCell(diff, [nameA, nameB], 'span');
+            span.title = `T${n + 1}${span.title ? ': ' + span.title : ''}`;
+            sectorWrap.appendChild(span);
+        }
+        sectorsCell.appendChild(sectorWrap);
+        row.appendChild(sectorsCell);
+
+        // Cumulative gap (race): only while both riders are still on track
+        if (isRace) {
+            const gapCell = document.createElement('td');
+            gapCell.className = 'col-gap';
+            if (sA != null && sB != null) {
+                cumA += sA;
+                cumB += sB;
+                const gap = cumB - cumA; // > 0: A ahead
+                gapSeries.push({ lap: lap + 1, gap });
+                if (Math.abs(gap) < 0.0005) {
+                    gapCell.textContent = 'Level';
+                } else {
+                    gapCell.textContent = `+${Math.abs(gap).toFixed(3)}`;
+                    gapCell.title = `${gap > 0 ? nameA : nameB} ahead by ${Math.abs(gap).toFixed(3)}s`;
+                    gapCell.classList.add(gap > 0 ? 'faster-a' : 'faster-b');
+                }
+            } else {
+                gapCell.textContent = sA != null ? `${nameB} out` : sB != null ? `${nameA} out` : '–';
+                gapCell.classList.add('is-out');
+            }
+            row.appendChild(gapCell);
+        }
+        tbody.appendChild(row);
+    }
+
+    drawComparisonCharts(A, B, nameA, nameB, gapSeries, lapCount);
+}
+
+function drawComparisonCharts(A, B, nameA, nameB, gapSeries, lapCount) {
+    if (typeof Chart === 'undefined') return;
+
+    // Lap times: lap 1 and unticked laps are left out (same rule as the riders' charts)
+    const labels = Array.from({ length: lapCount }, (_, i) => `L${i + 1}`);
+    const lapData = rider => labels.map((_, lap) =>
+        lap > 0 && rider.times[lap] && rider.included[lap] ? timeToSeconds(rider.times[lap]) : null
+    );
+    const lineDataset = (label, data, color) => ({
+        label, data,
+        borderColor: color,
+        backgroundColor: color,
+        pointBackgroundColor: '#ffffff',
+        pointBorderColor: color,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+        borderWidth: 2,
+        spanGaps: true,
+        tension: 0.15
+    });
+    const tooltip = {
+        backgroundColor: '#000000',
+        titleColor: '#ffffff',
+        bodyColor: '#ffffff',
+        callbacks: { title: items => items[0].label.replace('L', 'Lap ') }
+    };
+    const xAxis = { grid: { display: false }, ticks: { color: CHART_INK, autoSkip: true, maxRotation: 0 } };
+
+    compareState.lapsChart?.destroy();
+    const lapsCanvas = document.getElementById('compare-laps-chart');
+    if (lapsCanvas) {
+        compareState.lapsChart = new Chart(lapsCanvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: labels.slice(1),
+                datasets: [
+                    lineDataset(nameA, lapData(A).slice(1), COMPARE_COLORS.a),
+                    { ...lineDataset(nameB, lapData(B).slice(1), COMPARE_COLORS.b), borderDash: [5, 4] }
+                ]
+            },
+            options: {
+                animation: false,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { labels: { color: CHART_INK, boxWidth: 14 } },
+                    tooltip: { ...tooltip, callbacks: { ...tooltip.callbacks,
+                        label: item => `${item.dataset.label}: ${formatTime(item.raw)}` } }
+                },
+                scales: {
+                    x: xAxis,
+                    y: { grid: { color: CHART_GRID }, border: { display: false },
+                         ticks: { color: CHART_INK, callback: value => formatTime(value) } }
+                }
+            }
+        });
+    }
+
+    compareState.gapChart?.destroy();
+    const gapCanvas = document.getElementById('compare-gap-chart');
+    if (gapCanvas) {
+        compareState.gapChart = new Chart(gapCanvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: gapSeries.map(p => `L${p.lap}`),
+                datasets: [{
+                    label: 'Gap',
+                    data: gapSeries.map(p => p.gap),
+                    backgroundColor: gapSeries.map(p => p.gap >= 0 ? COMPARE_COLORS.a : COMPARE_COLORS.b),
+                    borderWidth: 0,
+                    barPercentage: 0.9,
+                    categoryPercentage: 0.9
+                }]
+            },
+            options: {
+                animation: false,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { ...tooltip, displayColors: false, callbacks: { ...tooltip.callbacks,
+                        label: item => Math.abs(item.raw) < 0.0005
+                            ? 'Level'
+                            : `${item.raw > 0 ? nameA : nameB} ahead by ${Math.abs(item.raw).toFixed(3)}s` } }
+                },
+                scales: {
+                    x: xAxis,
+                    y: { grid: { color: CHART_GRID }, border: { display: false },
+                         ticks: { color: CHART_INK, callback: value => `${value > 0 ? '+' : ''}${Number(value).toFixed(1)}s` } }
+                }
+            }
+        });
+    }
+}

@@ -70,12 +70,76 @@
         </div>
     </nav>
 
+    {% if result.pilots | length >= 2 %}
+    <section class="compare" aria-labelledby="compare-title" data-is-race="{{ 'true' if result.is_race else 'false' }}">
+        <div class="compare-inner">
+            <div class="compare-head">
+                <h2 id="compare-title" class="compare-title">Lap-by-lap <span>comparison</span></h2>
+                <div class="compare-pickers">
+                    {% for side in ('a', 'b') %}
+                    <label class="compare-picker compare-picker-{{ side }}">
+                        <span class="compare-swatch" aria-hidden="true"></span>
+                        <span class="visually-hidden">Rider {{ 'A' if side == 'a' else 'B' }}</span>
+                        <span class="select-wrapper">
+                            <select id="compare-{{ side }}">
+                                {% for pilot in result.pilots %}
+                                {% set res = pilot.result %}
+                                <option value="{{ loop.index0 }}"{% if loop.index0 == (0 if side == 'a' else 1) %} selected{% endif %}>
+                                    {% if res and res.position is none %}DNF{% else %}P{{ res.position if res else loop.index }}{% endif %} · {{ pilot.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </span>
+                    </label>
+                    {% if side == 'a' %}<span class="compare-vs">vs</span>{% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="compare-body">
+                <div class="compare-charts">
+                    <figure class="compare-chart">
+                        <figcaption>Lap times</figcaption>
+                        <div class="compare-canvas"><canvas id="compare-laps-chart"></canvas></div>
+                        <p class="chart-note">Lap 1 and unticked laps are left out of this chart</p>
+                    </figure>
+                    {% if result.is_race %}
+                    <figure class="compare-chart">
+                        <figcaption>Gap on track</figcaption>
+                        <div class="compare-canvas"><canvas id="compare-gap-chart"></canvas></div>
+                        <p class="chart-note">Above zero: <span class="compare-name-a"></span> ahead · below: <span class="compare-name-b"></span> ahead</p>
+                    </figure>
+                    {% endif %}
+                </div>
+
+                <div class="compare-table-wrap">
+                    <table class="compare-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Lap</th>
+                                <th scope="col" class="col-a"><span class="compare-name-a"></span></th>
+                                <th scope="col" class="col-b"><span class="compare-name-b"></span></th>
+                                <th scope="col" title="Lap time difference, coloured like the faster rider">Lap Δ</th>
+                                <th scope="col" class="col-sectors" title="Sector time differences, coloured like the faster rider">T1–T4 Δ</th>
+                                {% if result.is_race %}<th scope="col" title="Gap on track at the end of the lap, coloured like the rider ahead">Gap</th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody id="compare-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
     <main class="grid-stage">
         {% for pilot in result.pilots %}
             {% set pilot_index = loop.index0 %}
             {% set v = pilot.visuals %}
             <article class="pilot" data-pilot-index="{{ pilot_index }}"
-                     data-laps="{{ pilot.times | tojson | forceescape }}">
+                     data-name="{{ pilot.name }}"
+                     data-laps="{{ pilot.times | tojson | forceescape }}"
+                     data-sectors="{{ pilot.sectors | tojson | forceescape }}">
 
                 <div class="pilot-hero"
                      style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
@@ -90,13 +154,51 @@
                     {% endif %}
 
                     <div class="pilot-hero-meta">
-                        <span class="pilot-pos">P{{ pilot_index + 1 }}</span>
+                        {% set res = pilot.result %}
+                        {% if res and res.position is none %}
+                        <span class="pilot-pos is-out">{{ 'DNF' if res.status == 'OUTSTND' else (res.status or 'NC') }}</span>
+                        {% else %}
+                        <span class="pilot-pos">P{{ res.position if res else pilot_index + 1 }}</span>
+                        {% endif %}
                         <h2>{{ pilot.name }}</h2>
                         {% if v.get('team_name') %}
                         <span class="pilot-hero-team">{{ v.team_name }}</span>
                         {% endif %}
                     </div>
                 </div>
+
+                {% if res %}
+                <div class="gap-strip">
+                    {% if res.position is none %}
+                    <div class="gap">
+                        <span class="stat-label">Result</span>
+                        <span class="gap-value">Retired</span>
+                    </div>
+                    <div class="gap">
+                        <span class="stat-label">Laps completed</span>
+                        <span class="gap-value">{{ res.laps }}</span>
+                    </div>
+                    {% elif not res.gap_first %}
+                    <div class="gap">
+                        <span class="stat-label">Race time</span>
+                        <span class="gap-value">{{ res.time or '–' }}</span>
+                    </div>
+                    <div class="gap">
+                        <span class="stat-label">Laps</span>
+                        <span class="gap-value">{{ res.laps }}</span>
+                    </div>
+                    {% else %}
+                    <div class="gap" title="Gap to the winner">
+                        <span class="stat-label">Gap to leader</span>
+                        <span class="gap-value">{{ res.gap_first }}</span>
+                    </div>
+                    <div class="gap" title="Gap to the rider classified right ahead">
+                        <span class="stat-label">Gap to rider ahead</span>
+                        <span class="gap-value">{{ res.gap_prev or '–' }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
 
                 <div class="stat-strip">
                     <div class="stat stat-pace">

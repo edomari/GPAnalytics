@@ -894,9 +894,235 @@ body {
     text-align: center;
 }
 
+
+/* Race / sprint: gap to the winner and to the rider ahead */
+.gap-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--grey-200);
+    background: var(--grey-100);
+}
+
+.gap {
+    padding: 0.6rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.gap + .gap { border-left: 1px solid var(--grey-200); }
+
+.gap-value {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    font-size: 1.1rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+}
+
+.pilot-pos.is-out,
+.pilot[data-pilot-index] .pilot-pos.is-out { background: var(--grey-700); }
+
+/* ==========================================================================
+   RESULTS — lap-by-lap comparison
+   ========================================================================== */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.compare {
+    max-width: var(--wrap);
+    margin: 2rem auto 0;
+    padding: 0 1.5rem;
+}
+
+.compare-inner {
+    background: var(--white);
+    border-top: 4px solid var(--red);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+.compare-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--grey-200);
+}
+
+.compare-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    text-transform: uppercase;
+    font-size: 1.35rem;
+}
+
+.compare-title span { color: var(--red); }
+
+.compare-pickers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.compare-picker {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.compare-swatch {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex: none;
+}
+
+.compare-picker-a .compare-swatch { background: var(--red); }
+.compare-picker-b .compare-swatch { background: var(--ink); }
+
+.compare-picker .select-wrapper { display: block; flex: 1; }
+
+.compare-picker select {
+    appearance: none;
+    min-width: 15rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    padding: 0.5rem 2.2rem 0.5rem 0.75rem;
+    border: 2px solid var(--grey-200);
+    border-bottom-color: var(--black);
+    border-radius: 0;
+    background: var(--white);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.compare-picker select:hover { border-bottom-color: var(--red); }
+.compare-picker select:focus-visible { outline: none; border-color: var(--red); }
+
+.compare-vs {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    text-transform: uppercase;
+    color: var(--grey-500);
+}
+
+.compare-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.25rem;
+    padding: 1.25rem;
+}
+
+.compare-charts {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-width: 0;
+}
+
+.compare-chart { margin: 0; }
+
+.compare-chart figcaption {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--grey-500);
+    margin-bottom: 0.4rem;
+}
+
+.compare-canvas {
+    position: relative;
+    height: 230px;
+}
+
+.compare-table-wrap {
+    max-height: 560px;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--grey-300) transparent;
+    border: 1px solid var(--grey-200);
+}
+
+.compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.88rem;
+}
+
+.compare-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--white);
+    border-bottom: 1px solid var(--grey-200);
+    font-weight: 600;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--grey-500);
+    text-align: left;
+    padding: 0.45rem 0.6rem;
+    white-space: nowrap;
+}
+
+.compare-table thead .col-a { color: var(--red); }
+.compare-table thead .col-b { color: var(--ink); }
+
+.compare-table tbody th,
+.compare-table td {
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid var(--grey-100);
+    white-space: nowrap;
+    text-align: left;
+}
+
+.compare-table tbody th { font-weight: 500; color: var(--grey-500); }
+.compare-table tbody tr:nth-child(even) { background: #fafafa; }
+
+.compare-table td.is-faster { font-weight: 700; }
+.compare-table .faster-a { color: var(--red); }
+.compare-table .faster-b { color: var(--ink); font-weight: 700; }
+.compare-table td.faster-a { font-weight: 700; }
+
+.compare-table tr.is-excluded td,
+.compare-table tr.is-excluded th { opacity: 0.45; }
+
+.compare-sectors {
+    display: grid;
+    grid-template-columns: repeat(4, 2.7rem);
+    gap: 0.2rem;
+    font-size: 0.74rem;
+}
+
+.compare-sectors .faster-b { font-weight: 500; }
+
+.col-gap.is-out { font-size: 0.72rem; color: var(--grey-500); }
+
 /* ==========================================================================
    RESPONSIVE & MOTION
    ========================================================================== */
+@media (max-width: 1000px) {
+    .compare-body { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 800px) {
     .hero-split { grid-template-columns: 1fr; }
     .track-map { width: min(100%, 360px); border-left: 0; padding-left: 0; border-top: 4px solid var(--red); padding-top: 1rem; }
@@ -914,6 +1140,11 @@ body {
     .hero::after { width: 180px; right: -80px; opacity: 0.7; }
     .home-card { padding: 1.25rem; }
     .grid-stage { grid-template-columns: 1fr; padding-inline: 1rem; }
+    .compare { padding-inline: 1rem; }
+    .compare-picker select { min-width: 0; width: 100%; }
+    .compare-picker { flex: 1 1 100%; }
+    .compare-vs { display: none; }
+    .col-sectors { display: none; }
     .site-nav-tag { display: none; }
 }
 
