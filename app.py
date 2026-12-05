@@ -11,19 +11,17 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
-
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 
+from config import config
 from exceptions import (
     DataNotFoundError,
     InvalidParameterError,
     MotoGPStatsError,
     UpstreamServiceError,
 )
-
 from models.data_processor import SessionAnalyzer, parse_pdf_url
-from config import config
 from utils import images
 from utils.events import (
     get_adjacent_events,
@@ -33,7 +31,12 @@ from utils.events import (
     get_seasons,
     get_sibling_events,
 )
-from utils.http_client import get_json
+from utils.sessions import (
+    get_event_categories,
+    get_event_sessions,
+    get_session_conditions,
+    session_file_urls,
+)
 
 logging.basicConfig(level=config.LOG_LEVEL)
 logger = logging.getLogger(__name__)
@@ -41,72 +44,8 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 
 # ---------------------------------------------------------------------------
-# External API Configuration (Proxy)
+# Session analysis (cached)
 # ---------------------------------------------------------------------------
-
-@functools.lru_cache(maxsize=64)
-def get_categoryId_by_eventId(event_id: str) -> list:
-    """
-    Fetches all racing categories (MotoGP, Moto2, Moto3) for a given event ID.
-
-    :param event_id: The unique identifier of the specific racing event.
-    :type event_id: str
-    :return: A list of tuples containing the category ID and its name.
-    :rtype: list
-    :raises UpstreamServiceError: If the external API is unreachable or returns an error.
-    """
-    try:
-        data = get_json(config.API_BASE_URL + f"/results/categories?eventUuid={event_id}")
-        return [(item['id'], item['name']) for item in data]
-    except Exception as e:
-        logger.error("Error fetching categories for event %s: %s", event_id, e)
-        raise UpstreamServiceError(f"Unable to fetch categories for event {event_id}")
-
-@functools.lru_cache(maxsize=128)
-def get_sessions_by_eventId(event_id: str, category_id: str) -> list:
-    """
-    Fetches all sessions and their associated files for a specific event and category.
-
-    :param event_id: The unique identifier of the racing event.
-    :type event_id: str
-    :param category_id: The unique identifier of the racing category.
-    :type category_id: str
-    :return: A list of tuples containing session ID, formatted session type/number, and session files.
-    :rtype: list
-    """
-    resp = get_json(config.API_BASE_URL + f"/results/sessions?eventUuid={event_id}&categoryUuid={category_id}")
-    return [
-        (
-            item["id"],   # Session UUID — used for classification fallback
-            f"{item['type']}{item['number'] if item['number'] is not None else ''}",
-            item["session_files"],
-        )
-        for item in resp
-    ]
-
-
-def session_file_urls(session_files) -> list:
-    """
-    The documents of a session as (url, menu_position) pairs, in menu order.
-
-    Grand Prix sessions describe each file as {"url": ..., "menu_position": ...},
-    while test sessions give the bare URL string: both shapes are accepted
-    (bare URLs keep the API's order).
-
-    :param session_files: The "session_files" object of a session.
-    :return: A list of (url, order) tuples, without empty URLs.
-    """
-    files = []
-    for position, file_data in enumerate((session_files or {}).values(), start=1):
-        if isinstance(file_data, dict):
-            url, order = file_data.get("url") or "", file_data.get("menu_position", 99)
-        else:
-            url, order = file_data or "", position
-        if isinstance(url, str) and url:
-            files.append((url, order))
-    files.sort(key=lambda f: f[1])
-    return files
-
 
 @functools.lru_cache(maxsize=32)
 def analyze_session(pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str,
@@ -267,9 +206,7 @@ def api_categories(event_id: str):
     :return: JSON list of categories.
     :rtype: flask.Response
     """
-    categories_data = get_categoryId_by_eventId(event_id)
-    categories = [{"id": cat[0], "name": cat[1]} for cat in categories_data]
-    return jsonify(categories)
+    return jsonify([category._asdict() for category in get_event_categories(event_id)])
 
 @app.route('/api/sessions/<event_id>/<category_id>')
 def api_sessions(event_id: str, category_id: str):
@@ -285,19 +222,19 @@ def api_sessions(event_id: str, category_id: str):
     :raises UpstreamServiceError: If the external API request fails.
     """
     try:
-        raw_sessions = get_sessions_by_eventId(event_id, category_id)
+        raw_sessions = get_event_sessions(event_id, category_id)
     except requests.exceptions.RequestException as exc:
         raise UpstreamServiceError(f"Error fetching sessions: {exc}") from exc
 
     sessions = []
-    for session_id, session_type, session_files in raw_sessions:
+    for session in raw_sessions:
         files = []
-        for url, order in session_file_urls(session_files):
+        for url, order in session_file_urls(session.files):
             display_name = url.rsplit("/", 1)[-1].replace(".pdf", "").replace(".PDF", "").replace("_", " ")
             files.append({"name": display_name, "url": url, "order": order})
 
         if files:
-            sessions.append({"id": session_id, "type": session_type, "files": files})
+            sessions.append({"id": session.id, "type": session.type, "files": files})
 
     return jsonify(sessions)
 
@@ -345,11 +282,13 @@ def result():
     event_info = get_event(event_id, year) or {}
     is_test = bool(event_info.get("test"))
 
-    # Track layout + flag come from a separate API call: run it alongside the analysis
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    # Track layout + flag, and the weather, come from separate API calls: run them alongside the analysis
+    with ThreadPoolExecutor(max_workers=2) as pool:
         event_future = pool.submit(get_event_visuals, event_id, year)
+        conditions_future = pool.submit(get_session_conditions, event_id, category_id, session_id)
         analysis_result = analyze_session(pdf_url, event_id, category_id, session_type_form, session_id, is_test)
         event = event_future.result()
+        conditions = conditions_future.result()
 
     nav = get_adjacent_events(event_id, year)
     nav_params = {
@@ -362,8 +301,15 @@ def result():
 
     # Tests have no short GP code (or an odd one, e.g. "VC1"): title them by name
     title = event_info.get("name", "").strip() if is_test else ""
-    return render_template('result.html', result=analysis_result, event=event, title=title or analysis_result["gp_name"],
-                           nav=nav, nav_params=nav_params)
+    return render_template(
+        'result.html',
+        result=analysis_result,
+        event=event,
+        title=title or analysis_result["gp_name"],
+        conditions=conditions,
+        nav=nav,
+        nav_params=nav_params,
+    )
 
 
 def _safe(func, *args):
@@ -381,18 +327,18 @@ def _find_session_document(event_id: str, category_name: str, session_type: str,
 
     :return: (category_id, session_id, pdf_url), or None if the event doesn't have it.
     """
-    category = next((c for c in get_categoryId_by_eventId(event_id) if c[1] == category_name), None)
+    category = next((c for c in get_event_categories(event_id) if c.name == category_name), None)
     if not category:
         return None
-    session = next((s for s in get_sessions_by_eventId(event_id, category[0]) if s[1] == session_type), None)
+    session = next((s for s in get_event_sessions(event_id, category.id) if s.type == session_type), None)
     if not session:
         return None
 
-    urls = [url for url, _ in session_file_urls(session[2])]
+    urls = [url for url, _ in session_file_urls(session.files)]
     # Same file name first (e.g. Analysis.pdf), then any analysis document
     url = next((u for u in urls if u.rsplit("/", 1)[-1] == doc_name), None) \
         or next((u for u in urls if "analysis" in u.rsplit("/", 1)[-1].lower()), None)
-    return (category[0], session[0], url) if url else None
+    return (category.id, session.id, url) if url else None
 
 
 @app.route('/results/nav')
@@ -426,7 +372,7 @@ def results_nav():
         raise DataNotFoundError("Event not found in its season")
 
     # Category UUIDs aren't guaranteed to be shared between events: match by name
-    category_name = next((c[1] for c in get_categoryId_by_eventId(event_id) if c[0] == category_id), None)
+    category_name = next((c.name for c in get_event_categories(event_id) if c.id == category_id), None)
     if not category_name:
         raise DataNotFoundError("Category not found for this event")
 
@@ -436,7 +382,7 @@ def results_nav():
     # Some classes (e.g. MotoE) only race at a few rounds: fetch the category
     # lists of the candidate rounds in parallel (cached), then check in order
     with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(lambda e: _safe(get_categoryId_by_eventId, e["id"]), candidates))
+        list(pool.map(lambda e: _safe(get_event_categories, e["id"]), candidates))
 
     for target in candidates:
         found = _safe(_find_session_document, target["id"], category_name, session_type, doc_name)

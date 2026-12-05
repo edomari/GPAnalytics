@@ -484,6 +484,29 @@ body {
     color: var(--white);
 }
 
+/* Session conditions under the circuit name: TRACK Dry · AIR 35° · ... */
+.conditions {
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--white);
+}
+.conditions li { display: inline-flex; align-items: baseline; gap: 0.4em; }
+.conditions li span {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--grey-300);
+}
+.conditions .cond-track.is-wet { color: #8fc1ff; font-weight: 700; }
+
 .circuit-meta .sep {
     color: var(--red);
     margin: 0 0.6em;
@@ -808,12 +831,71 @@ body {
     min-width: 0;
 }
 
-/* Sector times (T1..T4) under each lap time */
+/* Sector times (T1..T4) under each lap time, plus the speed-trap speed when known */
 .lap-sectors {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 0.25rem;
 }
+.lap-sectors.has-speed { grid-template-columns: repeat(4, 1fr) 1.1fr; }
+
+.lap-speed {
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--grey-500);
+    white-space: nowrap;
+    text-align: right;
+}
+.speed-head { text-align: right; text-transform: none; letter-spacing: 0.04em; }
+.lap-speed.is-top-speed { color: var(--ink); font-weight: 700; }
+
+/* Tyre run header inside the lap list: "Run 2 · Front S 6 laps · Rear M 6 laps" */
+.lap-run {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 1rem;
+    padding: 0.35rem 1rem;
+    background: var(--grey-100);
+    border-bottom: 1px solid var(--grey-200);
+    font-family: var(--font-display);
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--grey-700);
+}
+.lap-run-name { font-weight: 700; color: var(--ink); }
+.lap-run-tyre { display: inline-flex; align-items: center; gap: 0.35rem; }
+
+/* Tyre compound chip: letter + colour (soft red, medium yellow, hard white, wet blue) */
+.tyre {
+    display: inline-grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    border: 3px solid var(--grey-300);
+    background: var(--ink);
+    color: var(--white);
+    font-family: var(--font-display);
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+    text-transform: uppercase;
+    flex: none;
+}
+.tyre-soft { border-color: #e10600; }
+.tyre-medium { border-color: #f5c400; }
+.tyre-hard { border-color: #f2f2f2; box-shadow: 0 0 0 1px var(--grey-300); }
+.tyre-wet { border-color: #1e6fd9; }
+.tyre-unknown { border-style: dashed; background: var(--grey-500); }
+
+.tyre-combos { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.tyre-pair { display: inline-flex; gap: 0.15rem; }
+
+.stat-value small { font-size: 0.65em; color: var(--grey-500); font-weight: 500; }
+.stat-speed.is-session-best .stat-value { color: var(--red); }
 
 .sector {
     font-family: var(--font-display);
@@ -845,6 +927,7 @@ body {
 /* Excluded laps are greyed out and struck through */
 .lap-time:has(button.unselected) .lap-label,
 .lap-time:has(button.unselected) .lap-value,
+.lap-time:has(button.unselected) .lap-speed,
 .lap-time:has(button.unselected) .sector {
     color: var(--grey-300);
     text-decoration: line-through;

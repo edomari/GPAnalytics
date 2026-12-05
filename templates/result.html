@@ -4,8 +4,18 @@
 {% include '_head.html' %}
     <title>{{ title }} {{ result.year }} · {{ result.session_type }} — MotoGPStats</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
-    <script src="/static/js/script.js" defer></script>
+    <script type="module" src="/static/js/main.js"></script>
 </head>
+{# One tyre: a compound letter chip, e.g. S for soft; wet tyres are blue #}
+{% macro tyre_chip(kind, compound, position, age) -%}
+{%- if compound -%}
+<span class="tyre tyre-{{ compound | lower }}{% if kind == 'Wet' %} tyre-wet{% endif %}"
+      title="{{ position }}: {{ kind | lower if kind else '' }} {{ compound | lower }}{% if age == 0 %}, new{% elif age %}, {{ age }} laps at start{% endif %}">{{ compound[0] }}</span>
+{%- else -%}
+<span class="tyre tyre-unknown" title="{{ position }}: not published">?</span>
+{%- endif -%}
+{%- endmacro %}
+{% macro tyre_age(age) -%}{% if age == 0 %}new{% elif age %}{{ age }} laps{% else %}used{% endif %}{%- endmacro %}
 <body class="results" data-exclude-slow-laps="{{ 'false' if result.is_race else 'true' }}">
     {% include '_nav.html' %}
 
@@ -29,8 +39,17 @@
                     {{ event.circuit_name }}{% if event.country %}<span class="sep" aria-hidden="true">/</span>{{ event.country }}{% endif %}
                 </p>
                 {% endif %}
+                {% if conditions %}
+                <ul class="conditions" aria-label="Session conditions">
+                    {% if conditions.track %}<li class="cond-track{% if conditions.track != 'Dry' %} is-wet{% endif %}"><span>Track</span>{{ conditions.track }}</li>{% endif %}
+                    {% if conditions.weather %}<li><span>Weather</span>{{ conditions.weather }}</li>{% endif %}
+                    {% if conditions.air %}<li><span>Air</span>{{ conditions.air }}</li>{% endif %}
+                    {% if conditions.ground %}<li><span>Asphalt</span>{{ conditions.ground }}</li>{% endif %}
+                    {% if conditions.humidity %}<li><span>Humidity</span>{{ conditions.humidity }}</li>{% endif %}
+                </ul>
+                {% endif %}
                 <div class="results-actions">
-                    <button type="button" class="btn btn-light" aria-pressed="false" onclick="toggleAllFirstLaps(this)">
+                    <button type="button" class="btn btn-light" aria-pressed="false" data-action="toggle-first-laps">
                         Exclude lap 1 for all riders
                     </button>
                     <p class="hero-sub">Tick or untick a lap to include or exclude it from the {{ 'race pace' if result.is_race else 'pace' }}.{% if not result.is_race %}
@@ -226,43 +245,75 @@
                         <span class="stat-label">Worst</span>
                         <span class="stat-value" id="slowest-lap-{{ pilot_index }}">–</span>
                     </div>
+                    {% if pilot.top_speed or pilot.runs %}
+                    <div class="stat stat-speed{% if pilot.top_speed and pilot.top_speed == result.top_speed %} is-session-best{% endif %}"
+                         title="Highest speed-trap speed over all laps{% if pilot.top_speed and pilot.top_speed == result.top_speed %} (fastest of the session){% endif %}">
+                        <span class="stat-label">Top speed</span>
+                        <span class="stat-value">{% if pilot.top_speed %}{{ '%.1f' | format(pilot.top_speed) }} <small>km/h</small>{% else %}–{% endif %}</span>
+                    </div>
+                    <div class="stat stat-tyres" title="Front / rear tyres of each run">
+                        <span class="stat-label">{{ 'Tyres' if pilot.runs | length <= 1 else pilot.runs | length ~ ' runs' }}</span>
+                        <span class="stat-value tyre-combos">
+                            {% set seen = [] %}
+                            {% for run in pilot.runs if (run.front, run.rear, run.kind) not in seen %}
+                            {% if seen.append((run.front, run.rear, run.kind)) %}{% endif %}
+                            {% if loop.index <= 4 %}<span class="tyre-pair">{{ tyre_chip(run.kind, run.front, 'Front', none) }}{{ tyre_chip(run.kind, run.rear, 'Rear', none) }}</span>{% endif %}
+                            {% else %}–{% endfor %}
+                        </span>
+                    </div>
+                    {% endif %}
                 </div>
 
                 <div class="laps-list">
                     {% if pilot.sectors %}
                     <div class="lap-head" aria-hidden="true">
                         <span>Lap</span>
-                        <span class="lap-sectors">
-                            {% for n in range(pilot.sectors[0] | length) %}<span>T{{ n + 1 }}</span>{% endfor %}
+                        <span class="lap-sectors{% if pilot.top_speed %} has-speed{% endif %}">
+                            {% for n in range(pilot.sectors[0] | length) %}<span class="sector-head">T{{ n + 1 }}</span>{% endfor %}
+                            {% if pilot.top_speed %}<span class="speed-head" title="Speed-trap speed, km/h">km/h</span>{% endif %}
                         </span>
                         <span></span>
                     </div>
                     {% endif %}
                     {% for lap in pilot.times %}
                     {% set lap_sectors = pilot.sectors[loop.index0] if pilot.sectors else [] %}
+                    {% set run_index = pilot.lap_runs[loop.index0] if pilot.lap_runs else none %}
+                    {% if run_index is not none and (loop.first or pilot.lap_runs[loop.index0 - 1] != run_index) %}
+                    {% set run = pilot.runs[run_index] %}
+                    <div class="lap-run">
+                        <span class="lap-run-name">Run {{ run.run }}</span>
+                        <span class="lap-run-tyre">Front {{ tyre_chip(run.kind, run.front, 'Front', run.front_age) }} {{ tyre_age(run.front_age) }}</span>
+                        <span class="lap-run-tyre">Rear {{ tyre_chip(run.kind, run.rear, 'Rear', run.rear_age) }} {{ tyre_age(run.rear_age) }}</span>
+                    </div>
+                    {% endif %}
                     <div class="lap-time" data-lap-index="{{ loop.index0 }}" data-time="{{ lap }}">
                         <span class="lap-label">Lap {{ loop.index }}</span>
                         <span class="lap-main">
                             <span class="lap-value">{{ lap }}</span>
                             {% if lap_sectors %}
-                            <span class="lap-sectors">
+                            <span class="lap-sectors{% if pilot.top_speed %} has-speed{% endif %}">
                                 {% for s in lap_sectors %}
                                 <span class="sector" data-sector="{{ loop.index0 }}"{% if s %} data-value="{{ s }}"{% endif %}
                                       title="T{{ loop.index }}">{{ s or '–' }}</span>
                                 {% endfor %}
+                                {% if pilot.top_speed %}
+                                {% set speed = pilot.speeds[loop.index0] %}
+                                <span class="lap-speed{% if speed and speed == pilot.top_speed %} is-top-speed{% endif %}"
+                                      title="Speed trap">{{ '%.1f' | format(speed) if speed else '–' }}</span>
+                                {% endif %}
                             </span>
                             {% endif %}
                         </span>
-                        <button class="selected"
-                                aria-label="Include or exclude lap {{ loop.index }} from race pace"
-                                onclick="toggleLapTime({{ pilot_index }}, '{{ lap }}', this)"></button>
+                        <button type="button" class="selected"
+                                aria-label="Include or exclude lap {{ loop.index }} from the pace"
+                                data-action="toggle-lap"></button>
                     </div>
                     {% endfor %}
                 </div>
 
                 <div class="chart-toggle-wrap">
                     <button type="button" class="chart-toggle-btn" aria-expanded="false"
-                            onclick="toggleChart({{ pilot_index }}, this)">Show chart</button>
+                            data-action="toggle-chart">Show chart</button>
                 </div>
 
                 <div class="chart-panel" id="chart-panel-{{ pilot_index }}">

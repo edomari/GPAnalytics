@@ -43,10 +43,9 @@ def get_thumbnail(url: str, width: int) -> Optional[bytes]:
     if raw is None:
         return None
 
-    with Image.open(BytesIO(raw)) as img:
-        img.thumbnail((width, width * 4), Image.Resampling.LANCZOS, reducing_gap=3.0)
-        if img.mode not in ("RGB", "RGBA"):
-            img = img.convert("RGBA")
+    with Image.open(BytesIO(raw)) as original:
+        original.thumbnail((width, width * 4), Image.Resampling.LANCZOS, reducing_gap=3.0)
+        img = original if original.mode in ("RGB", "RGBA") else original.convert("RGBA")
         out = BytesIO()
         img.save(out, format="WEBP", quality=WEBP_QUALITY, method=4)
 

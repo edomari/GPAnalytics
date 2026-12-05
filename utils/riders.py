@@ -5,7 +5,7 @@ import functools
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Dict, Iterable, List
+from typing import Any, Dict, Iterable, List
 
 import requests
 
@@ -185,7 +185,7 @@ def get_riders_visuals(rider_uuids: Iterable[str], year: int) -> Dict[str, dict]
         return {}
     with ThreadPoolExecutor(max_workers=min(POOL_SIZE, len(uuids))) as pool:
         results = pool.map(lambda u: get_rider_visuals(u, year), uuids)
-        return dict(zip(uuids, results))
+        return dict(zip(uuids, results, strict=True))
 
 
 def get_rider_visuals(rider_uuid: str, year: int) -> dict:
@@ -224,140 +224,34 @@ def _get_rider_visuals_cached(rider_uuid: str, year: int) -> dict:
     if not career:
         return {}
 
+    # The target season first, then the rest of the career from the newest season
     career_sorted = sorted(career, key=lambda x: x.get("season", 0), reverse=True)
     target_entry = next((c for c in career if c.get("season") == year), None)
+    entries = ([target_entry] if target_entry else []) + career_sorted
 
-    # Helper function including 'portrait' logic
-    def get_photo_path():
-        # 1. First try the portrait field in the target year (specific to your request)
+    def dig(entry: dict, *keys: str) -> Any:
+        value: Any = entry
+        for key in keys:
+            value = (value or {}).get(key)
+        return value
+
+    def first(*keys: str):
+        return next((v for v in (dig(e, *keys) for e in entries) if v), "")
+
+    def photo() -> str:
+        # The target season's portrait, then its profile picture; else the same
+        # from the newest season that has one (portrait preferred)
         if target_entry:
-            val = (target_entry.get("pictures") or {}).get("portrait")
-            if val: return val
-
-            # 2. Then try the profile.main field in the target year
-            val = (target_entry.get("pictures") or {}).get("profile", {}).get("main")
-            if val: return val
-
-        # 3. Fallback: search across the entire career
-        for entry in career_sorted:
-            pics = entry.get("pictures") or {}
-            # Prioritize the portrait even in the fallback
-            val = pics.get("portrait") or pics.get("profile", {}).get("main")
-            if val: return val
-        return ""
-
-    def get_field(path_keys, default=""):
-        if target_entry:
-            val = target_entry
-            for key in path_keys:
-                val = (val or {}).get(key)
-            if val: return val
-
-        for entry in career_sorted:
-            val = entry
-            for key in path_keys:
-                val = (val or {}).get(key)
-            if val: return val
-        return default
+            value = dig(target_entry, "pictures", "portrait") or dig(target_entry, "pictures", "profile", "main")
+            if value:
+                return value
+        return next((v for v in (dig(e, "pictures", "portrait") or dig(e, "pictures", "profile", "main")
+                                 for e in career_sorted) if v), "")
 
     return {
-        "photo": get_photo_path(),  # Uses the custom logic that prefers the portrait
-        "team_color": get_field(["team", "color"]),
-        "team_text_color": get_field(["team", "text_color"]),
-        "team_bg": get_field(["team", "background_picture"]),
-        "team_name": get_field(["team", "name"]),
+        "photo": photo(),
+        "team_color": first("team", "color"),
+        "team_text_color": first("team", "text_color"),
+        "team_bg": first("team", "background_picture"),
+        "team_name": first("team", "name"),
     }
-
-# Sessions whose classification is a finishing order with total race times
-RACE_SESSION_TYPES = ("RAC", "SPR")
-
-
-def _race_time_to_seconds(value: str):
-    """
-    Converts a total race time ("40:53.148" or "1:02:03.456") to seconds.
-
-    :return: The time in seconds, or None if it can't be parsed.
-    """
-    try:
-        seconds = 0.0
-        for part in (value or "").strip().split(":"):
-            seconds = seconds * 60 + float(part)
-        return seconds if value else None
-    except ValueError:
-        return None
-
-
-def _laps_label(laps: int) -> str:
-    """'+1 Lap' / '+3 Laps'."""
-    return f"+{laps} Lap{'s' if laps != 1 else ''}"
-
-
-def get_race_classification(session_id: str) -> Dict[str, dict]:
-    """
-    Fetches the official classification of a race (or sprint) and computes,
-    for each rider, the gap to the winner and to the rider right ahead.
-
-    :param session_id: The UUID of the session.
-    :return: A mapping rider UUID -> {
-                 "position": int or None (None = not classified),
-                 "status":   "INSTND" (classified), "OUTSTND" (DNF), ...,
-                 "time":     total race time ("40:53.148") or "",
-                 "laps":     laps completed,
-                 "gap_first": "+1.996", "+1 Lap" or "" (winner / not classified),
-                 "gap_prev":  same format, to the rider classified right ahead,
-             }
-             Empty if the classification can't be fetched.
-    """
-    if not session_id:
-        return {}
-    try:
-        data = get_json(f"{config.API_BASE_URL}/results/session/{session_id}/classification")
-    except Exception as e:
-        logger.warning("Unable to fetch race classification (session %s): %s", session_id, e)
-        return {}
-
-    result: Dict[str, dict] = {}
-    previous = None  # last classified rider: (laps, seconds, gap_to_first_seconds)
-    for entry in data.get("classification", []):
-        rider_uuid = (entry.get("rider") or {}).get("riders_id", "")
-        if not rider_uuid:
-            continue
-
-        status = entry.get("status") or ""
-        position = entry.get("position")
-        laps = int(entry.get("total_laps") or 0)
-        time = entry.get("time") or ""
-        gap = entry.get("gap") or {}
-        laps_down = int(gap.get("lap") or 0)
-
-        info = {
-            "position": position,
-            "status": status,
-            "time": time,
-            "laps": laps,
-            "gap_first": "",
-            "gap_prev": "",
-        }
-
-        if position is not None:
-            seconds = _race_time_to_seconds(time)
-            try:
-                gap_first_s = float(gap.get("first") or 0)
-            except ValueError:
-                gap_first_s = None
-
-            if previous is not None:
-                info["gap_first"] = _laps_label(laps_down) if laps_down else f"+{gap_first_s:.3f}"
-
-                prev_laps, prev_seconds, prev_gap_s = previous
-                if laps < prev_laps:
-                    info["gap_prev"] = _laps_label(prev_laps - laps)
-                elif seconds is not None and prev_seconds is not None:
-                    info["gap_prev"] = f"+{seconds - prev_seconds:.3f}"
-                elif gap_first_s is not None and prev_gap_s is not None:
-                    info["gap_prev"] = f"+{gap_first_s - prev_gap_s:.3f}"
-
-            previous = (laps, seconds, gap_first_s)
-
-        result[rider_uuid] = info
-    return result

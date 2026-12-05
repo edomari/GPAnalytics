@@ -6,18 +6,14 @@ import logging
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from pypdf import PdfReader
 
 from exceptions import DataNotFoundError
 from utils import http_client
-from utils.riders import (
-    RACE_SESSION_TYPES,
-    get_race_classification,
-    get_riders_info,
-    get_riders_visuals,
-)
+from utils.results import RACE_SESSION_TYPES, get_race_classification
+from utils.riders import get_riders_info, get_riders_visuals
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +31,96 @@ _GLUED_SPEED_RE = re.compile(r"(\d{2,3}\.\d)(?=\d{1,2}\.\d{3})")
 _SECTOR_RE = re.compile(r"^(?:(\d{1,2})')?(\d{1,2}\.\d{3})$")
 
 
+# Top speed of the lap, in km/h: one decimal ("336.4"), unlike the sector times
+_SPEED_RE = re.compile(r"^\d{2,3}\.\d$")
+
+
+def _lap_line_tokens(rest: str) -> List[str]:
+    """
+    Splits the text after the lap time into its values, undoing the PDF's quirks:
+    lap number glued to the time, speed glued to T4, "P" (pit lane) and "*" markers.
+    """
+    rest = _LAP_NUMBER_RE.sub("", rest, count=1)
+    rest = _GLUED_SPEED_RE.sub(r"\1 ", rest)
+    rest = re.sub(r"[P*]+", " ", rest)
+    return rest.split()
+
+
+def parse_speed(rest: str) -> Optional[float]:
+    """
+    The top speed of a lap (km/h, at the speed trap) from the text after the lap
+    time on an analysis PDF line, or None if the line has none (e.g. a lap
+    started in the pits, or old formats).
+    """
+    return next((float(t) for t in _lap_line_tokens(rest) if _SPEED_RE.match(t)), None)
+
+
+# Tyre run header (2018+, MotoGP only): "Run # Front Tyre Rear Tyre 2 Slick-Soft Slick-Medium"
+# (the run number may be glued: "Rear Tyre2")
+_TYRE_RUN_RE = re.compile(r"Front\s*Tyre\s*Rear\s*Tyre\s*(\d+)\s*(\S+)\s+(\S+)")
+
+
+def parse_tyre_run(line: str) -> Optional[dict]:
+    """
+    Parses a tyre run header line.
+
+    :return: {'run': 2, 'front': 'Soft', 'rear': 'Medium', 'kind': 'Slick',
+              'front_age': None, 'rear_age': None}, or None if the line isn't one.
+              'kind' is Slick or Wet; compounds are None when not published ("--").
+    """
+    match = _TYRE_RUN_RE.search(line)
+    if not match:
+        return None
+    run, front, rear = match.groups()
+
+    def split(value: str):
+        kind, _, compound = value.partition("-")
+        return (kind.capitalize(), compound.capitalize()) if kind and compound else (None, None)
+
+    front_kind, front_compound = split(front)
+    rear_kind, rear_compound = split(rear)
+    return {
+        "run": int(run),
+        "front": front_compound,
+        "rear": rear_compound,
+        "kind": rear_kind or front_kind,
+        # Laps already on each tyre when the run started (0 = new), see parse_tyre_ages
+        "front_age": None,
+        "rear_age": None,
+    }
+
+
+def parse_tyre_ages(line: str) -> Optional[Tuple[Optional[int], Optional[int]]]:
+    """
+    Parses the line under a tyre run header: how many laps each tyre (front, rear)
+    had when the run started. Variants: "New Tyre New Tyre", "Laps at start Laps at
+    start 7 7", "Laps at startN New Tyre", and numbers glued together ("Laps at start
+    Laps at start66" = 6 and 6).
+
+    :return: (front, rear): 0 for a new tyre, the lap count, or None when used but
+             the count can't be told apart; None if the line isn't an age line.
+    """
+    compact = re.sub(r"\s+", "", line)
+    slots = re.findall(r"NewTyre|Lapsatstart", compact)
+    if len(slots) != 2:
+        return None
+    numbers = [int(n) for n in re.findall(r"\d+", line)]
+    used = [i for i, slot in enumerate(slots) if slot == "Lapsatstart"]
+    if len(used) == 2 and len(numbers) == 1:
+        # Two counts glued together: only split them when unambiguous ("66", "1212")
+        digits = str(numbers[0])
+        half = len(digits) // 2
+        if len(digits) % 2 == 0 and digits[:half] == digits[half:]:
+            numbers = [int(digits[:half])] * 2
+    ages: List[Optional[int]] = [0, 0]
+    for slot_index in used:
+        ages[slot_index] = None
+    if len(numbers) == len(used):
+        for slot_index, laps in zip(used, numbers, strict=True):
+            ages[slot_index] = laps
+    return ages[0], ages[1]
+
+
 def parse_sectors(rest: str) -> List[Optional[str]]:
     """
     Parses the sector times that follow the lap time on an analysis PDF line.
@@ -47,12 +133,8 @@ def parse_sectors(rest: str) -> List[Optional[str]]:
     :param rest: The text of the line after the lap time.
     :return: SECTOR_COUNT sector strings ("28.615" or "2:34.760") or None.
     """
-    rest = _LAP_NUMBER_RE.sub("", rest, count=1)
-    rest = _GLUED_SPEED_RE.sub(r"\1 ", rest)
-    rest = re.sub(r"[P*]+", " ", rest)
-
     sectors: List[Optional[str]] = []
-    for token in rest.split():
+    for token in _lap_line_tokens(rest):
         match = _SECTOR_RE.match(token)
         if match:
             minutes, seconds = match.groups()
@@ -134,6 +216,31 @@ def _rider_patterns(rider) -> List[re.Pattern]:
     ]
 
 
+def rider_blocks(text: str, positions: List[Tuple[int, str]]) -> List[Tuple[str, str]]:
+    """
+    Cuts the PDF text into one block per located rider.
+
+    A block runs from the rider's header to the next located rider; where the PDF
+    has rider headers ("1st Runs=10 Total laps=52 ...": practice, tests, recent
+    races), it also stops at the next header, so the laps of a rider we couldn't
+    name (e.g. "Yamaha TEST1" in tests) aren't added to the previous rider.
+
+    :param text: The PDF text.
+    :param positions: (position, full_name) pairs sorted by position (see _locate_riders).
+    :return: (full_name, block text) pairs, in PDF order.
+    """
+    header_marks = [m.start() for m in re.finditer(r"Runs=", text)]
+    blocks = []
+    for i, (start, name) in enumerate(positions):
+        end = positions[i + 1][0] if i + 1 < len(positions) else len(text)
+        # The rider's own header is the first one after the name; stop at the one after
+        following = bisect.bisect_right(header_marks, start)
+        if following + 1 < len(header_marks):
+            end = min(end, header_marks[following + 1])
+        blocks.append((name, text[start:end]))
+    return blocks
+
+
 _TEAM_STYLE_KEYS = ("team_color", "team_text_color", "team_bg")
 
 # Words that say nothing about which team it is ("Yamaha Factory Racing" vs "Ducati Team")
@@ -192,7 +299,7 @@ def _fill_team_visuals(riders, visuals_by_uuid: dict) -> dict:
         if visuals and rider.id:
             completed[rider.id] = visuals
 
-    team_style = {}
+    team_style: Dict[str, Dict[str, str]] = {}
     for rider in riders:
         visuals = completed.get(rider.id) or {}
         if not (rider.team and visuals.get("team_color")):
@@ -203,9 +310,9 @@ def _fill_team_visuals(riders, visuals_by_uuid: dict) -> dict:
             team_style[rider.team] = style
 
     for rider in riders:
-        visuals = completed.get(rider.id)
-        if visuals is not None and not visuals.get("team_color") and rider.team in team_style:
-            completed[rider.id] = {**visuals, **team_style[rider.team]}
+        current = completed.get(rider.id)
+        if current is not None and not current.get("team_color") and rider.team in team_style:
+            completed[rider.id] = {**current, **team_style[rider.team]}
     return completed
 
 
@@ -256,26 +363,46 @@ class SessionAnalyzer:
 
         return text
 
-    def _extract_laps(self, text_block: str) -> Tuple[List[str], List[List[Optional[str]]]]:
+    @staticmethod
+    def _extract_laps(text_block: str) -> dict:
         """
-        Extracts lap times and sector times from a rider's text block, line by line.
+        Extracts the laps of a rider's text block, line by line.
+
         The first time on a line (e.g. 1'56.626) is the lap time, even when the lap
-        number is concatenated to the milliseconds (e.g. 1'56.9737); the sector
-        times follow it (see parse_sectors).
+        number is concatenated to the milliseconds (e.g. 1'56.9737); the sector times
+        and the top speed follow it (see parse_sectors, parse_speed). From 2018,
+        MotoGP analyses also list the tyres of each run (see parse_tyre_run): the
+        laps below a run header belong to that run.
 
         :param text_block: The raw text block for a specific rider.
-        :return: The lap time strings ("1:56.626") and, for each lap, its sectors.
+        :return: {'times': ["1:56.626", ...], 'sectors': [[T1..T4], ...],
+                  'speeds': [336.4 | None, ...], 'runs': [run dicts],
+                  'lap_runs': [index in 'runs' | None, ...]} (one entry per lap).
         """
-        lap_times: List[str] = []
-        sectors: List[List[Optional[str]]] = []
+        laps: Dict[str, list] = {"times": [], "sectors": [], "speeds": [], "runs": [], "lap_runs": []}
+        expect_ages = False
         for line in text_block.splitlines():
+            run = parse_tyre_run(line)
+            if run:
+                laps["runs"].append(run)
+                expect_ages = True
+                continue
+            if expect_ages:
+                expect_ages = False
+                ages = parse_tyre_ages(line)
+                if ages:
+                    laps["runs"][-1]["front_age"], laps["runs"][-1]["rear_age"] = ages
+                    continue
             match = _LAP_TIME_RE.search(line)
             if match:
                 hours, minutes, seconds = match.groups()
-                lap_times.append(f"{hours}:{minutes.zfill(2)}:{seconds}" if hours else f"{minutes}:{seconds}")
-                sectors.append(parse_sectors(line[match.end():]))
+                rest = line[match.end():]
+                laps["times"].append(f"{hours}:{minutes.zfill(2)}:{seconds}" if hours else f"{minutes}:{seconds}")
+                laps["sectors"].append(parse_sectors(rest))
+                laps["speeds"].append(parse_speed(rest))
+                laps["lap_runs"].append(len(laps["runs"]) - 1 if laps["runs"] else None)
 
-        return lap_times, sectors
+        return laps
 
     @staticmethod
     def _locate_riders(text: str, riders) -> List[Tuple[int, str]]:
@@ -351,33 +478,25 @@ class SessionAnalyzer:
         # 1. Find the riders' positions within the text
         pilot_positions = self._locate_riders(text, riders)
 
-        # Every rider header ("1st Runs=10 Total laps=52 ...") in practice, test and
-        # recent race PDFs, including riders we can't name (e.g. "Yamaha TEST1" in tests)
-        header_marks = [m.start() for m in re.finditer(r"Runs=", text)]
-
         # 2. Extract lap times and visuals for each rider
         pilots_data = []
-        for i, (start_idx, name) in enumerate(pilot_positions):
-            end_idx = (
-                pilot_positions[i + 1][0]
-                if i + 1 < len(pilot_positions)
-                else len(text)
-            )
-            # A rider's laps follow their own header and stop at the next one, so an
-            # unrecognised rider's laps aren't added to the previous rider
-            following = bisect.bisect_right(header_marks, start_idx)
-            if following + 1 < len(header_marks):
-                end_idx = min(end_idx, header_marks[following + 1])
-            pilot_block = text[start_idx:end_idx]
-            lap_times, sectors = self._extract_laps(pilot_block)
+        for name, pilot_block in rider_blocks(text, pilot_positions):
+            laps = self._extract_laps(pilot_block)
 
-            if lap_times:
+            if laps["times"]:
                 rider_uuid = rider_uuid_by_name.get(name, "")
                 visuals = visuals_by_uuid.get(rider_uuid, {})
+                speeds = [s for s in laps["speeds"] if s is not None]
                 pilots_data.append({
                     "name":    name,
-                    "times":   lap_times,
-                    "sectors": sectors,
+                    "times":   laps["times"],
+                    "sectors": laps["sectors"],
+                    # Speed-trap speed of each lap (km/h, None if missing) and the best of them
+                    "speeds":  laps["speeds"],
+                    "top_speed": max(speeds) if speeds else None,
+                    # Tyre runs (2018+ MotoGP; [] otherwise) and the run of each lap
+                    "runs":    laps["runs"],
+                    "lap_runs": laps["lap_runs"],
                     "visuals": visuals,
                     # Race only: position, status and gaps (None if unavailable)
                     "result":  classification.get(rider_uuid),
@@ -389,5 +508,7 @@ class SessionAnalyzer:
             "session_type": self.session_type,
             "is_race": is_race,
             "is_test": self.is_test,
+            # Highest speed-trap speed of the session (to highlight it), or None
+            "top_speed": max((p["top_speed"] for p in pilots_data if p["top_speed"]), default=None),
             "pilots": pilots_data
         }

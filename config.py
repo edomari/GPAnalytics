@@ -8,13 +8,17 @@ the source code.
 """
 import os
 
+
 class Config:
 
     API_BASE_URL = "https://api.motogp.pulselive.com/motogp/v1"
     API_ENTRIES_URL = "https://api.motogp.pulselive.com/motogp/v2/results/entries"
 
     HEADERS = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
     }
 
     HTTP_TIMEOUT_SECONDS = float(os.environ.get("HTTP_TIMEOUT_SECONDS", 10))
