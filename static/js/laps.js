@@ -28,6 +28,13 @@ export function getRider(pilotIndex) {
     return riders.get(pilotIndex) ?? null;
 }
 
+// "Marc Marquez" -> "M. MARQUEZ" (chart labels: tells brothers apart)
+export function initialName(name) {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length < 2) return parts[0].toUpperCase();
+    return `${parts[0][0]}. ${parts.slice(1).join(' ').toUpperCase()}`;
+}
+
 // Every rider, as [pilotIndex, rider] pairs in card order
 export function allRiders() {
     return [...riders.entries()];

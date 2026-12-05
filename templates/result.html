@@ -159,6 +159,22 @@
     </section>
     {% endif %}
 
+    {% if result.is_race and result.pilots | length >= 2 %}
+    <section class="positions" aria-labelledby="positions-title">
+        <div class="positions-inner">
+            <div class="ranking-head">
+                <h2 id="positions-title" class="compare-title">Position <span>by lap</span></h2>
+                <p class="ranking-note">Every rider's position at the end of each lap, worked out from their lap times.
+                    The riders picked in the comparison are highlighted; hover a line to pick it out. On the right, the finishing order; a cross marks a retirement.</p>
+            </div>
+            <figure class="positions-figure">
+                <div class="positions-canvas"><canvas id="positions-chart" role="img" aria-label="Position of every rider at the end of each lap"></canvas></div>
+                <p id="positions-mismatch" class="chart-note" hidden>The positions worked out from the lap times don't match the official classification here (a red flag or a restart?): read them with care.</p>
+            </figure>
+        </div>
+    </section>
+    {% endif %}
+
     {% if result.pilots | length >= 2 %}
     <section class="ranking" aria-labelledby="ranking-title">
         <div class="ranking-inner">
@@ -193,7 +209,9 @@
                      data-name="{{ pilot.name }}"
                      data-laps="{{ pilot.times | tojson | forceescape }}"
                      data-sectors="{{ pilot.sectors | tojson | forceescape }}"
-                     data-lap-runs="{{ (pilot.lap_runs or []) | tojson | forceescape }}">
+                     data-lap-runs="{{ (pilot.lap_runs or []) | tojson | forceescape }}"
+                     {%- if pilot.result %} data-classified="{{ 'false' if pilot.result.position is none else 'true' }}"
+                     {%- if pilot.result.position is not none %} data-position="{{ pilot.result.position }}"{% endif %}{% endif %}>
 
                 <div class="pilot-hero"
                      style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}

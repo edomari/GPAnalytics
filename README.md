@@ -25,6 +25,7 @@
 
 **Head-to-head**
 - **Lap-by-lap comparison** of any two riders: lap and sector deltas coloured like the faster rider, a lap-time chart and, in races, the gap on track lap after lap.
+- **Position by lap** (races and sprints): every rider's position at the end of each lap, worked out from the lap times, with the compared pair highlighted, the finishing order on the right and retirements marked.
 
 **Session context**
 - **Official classification:** real finishing position, DNFs, gap to the leader and to the rider ahead, lapped riders (races and sprints).

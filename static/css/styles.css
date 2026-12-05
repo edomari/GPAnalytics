@@ -1289,6 +1289,29 @@ body {
 
 .col-gap.is-out { font-size: 0.72rem; color: var(--grey-500); }
 
+/* Position by lap (races) */
+.positions {
+    max-width: var(--wrap);
+    margin: 2rem auto 0;
+    padding: 0 1.5rem;
+}
+
+.positions-inner {
+    background: var(--surface);
+    border-top: 4px solid var(--red);
+    box-shadow: 0 6px 20px var(--shadow);
+}
+
+.positions-figure {
+    margin: 0;
+    padding: 1rem 1.25rem 1.25rem;
+}
+
+.positions-canvas {
+    position: relative;
+    height: 520px; /* set from the field size by positions.js */
+}
+
 /* Consistency ranking */
 .ranking {
     max-width: var(--wrap);
@@ -1571,7 +1594,8 @@ body.is-loading-page { overflow: hidden; }
     .compare-table td.col-a::before { color: var(--red-text); }
     .compare-sectors { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
-    .ranking { padding-inline: 1rem; }
+    .ranking, .positions { padding-inline: 1rem; }
+    .positions-figure { padding: 0.75rem 0.5rem 1rem; }
     .ranking-table .rank-laps { display: none; }
     .ranking-table tbody th, .ranking-table td, .ranking-table thead th { padding-inline: 0.5rem; }
     .rank-bar { display: none; }

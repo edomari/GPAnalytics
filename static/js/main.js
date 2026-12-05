@@ -6,6 +6,7 @@
 import { initRiderCharts, toggleRiderChart } from './charts.js';
 import { initComparison } from './comparison.js';
 import { initLaps, toggleFirstLaps, toggleLap } from './laps.js';
+import { initPositions } from './positions.js';
 import { initRaceNav } from './race-nav.js';
 import { initRanking } from './ranking.js';
 import { initSvgTrim } from './svg-trim.js';
@@ -28,5 +29,7 @@ initRiderCharts();
 initComparison();
 initRanking();
 initLaps();
+// Needs the riders' laps, and the comparison pickers for its highlighted pair
+initPositions();
 initSvgTrim();
 initRaceNav();
