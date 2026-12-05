@@ -159,14 +159,41 @@
     </section>
     {% endif %}
 
+    {% if result.pilots | length >= 2 %}
+    <section class="ranking" aria-labelledby="ranking-title">
+        <div class="ranking-inner">
+            <div class="ranking-head">
+                <h2 id="ranking-title" class="compare-title">Consistency <span>ranking</span></h2>
+                <p class="ranking-note">Riders ranked by the standard deviation of their clean laps: ticked, not lap 1, and within 5% of their best.
+                    Degradation is the lap time trend over those laps{% if not result.is_race %}, each run on track fitted on its own{% endif %}. Riders with fewer than half the clean laps of the busiest rider are listed last, unranked.</p>
+            </div>
+            <div class="ranking-table-wrap">
+                <table class="ranking-table">
+                    <thead>
+                        <tr>
+                            <th scope="col" class="rank-pos">#</th>
+                            <th scope="col">Rider</th>
+                            <th scope="col" class="rank-sigma">Consistency σ</th>
+                            <th scope="col" class="rank-slope">Degradation</th>
+                            <th scope="col" class="rank-laps">Clean laps</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ranking-rows"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
     <main class="grid-stage">
         {% for pilot in result.pilots %}
             {% set pilot_index = loop.index0 %}
             {% set v = pilot.visuals %}
-            <article class="pilot" data-pilot-index="{{ pilot_index }}"
+            <article class="pilot" id="pilot-{{ pilot_index }}" data-pilot-index="{{ pilot_index }}"
                      data-name="{{ pilot.name }}"
                      data-laps="{{ pilot.times | tojson | forceescape }}"
-                     data-sectors="{{ pilot.sectors | tojson | forceescape }}">
+                     data-sectors="{{ pilot.sectors | tojson | forceescape }}"
+                     data-lap-runs="{{ (pilot.lap_runs or []) | tojson | forceescape }}">
 
                 <div class="pilot-hero"
                      style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
@@ -244,6 +271,14 @@
                     <div class="stat stat-worst">
                         <span class="stat-label">Worst</span>
                         <span class="stat-value" id="slowest-lap-{{ pilot_index }}">–</span>
+                    </div>
+                    <div class="stat stat-consistency" title="Standard deviation of the clean laps: ticked, not lap 1, within 5% of the best. Lower is more consistent">
+                        <span class="stat-label">Consistency σ <span class="stat-rank" id="consistency-rank-{{ pilot_index }}"></span></span>
+                        <span class="stat-value" id="consistency-{{ pilot_index }}">–</span>
+                    </div>
+                    <div class="stat stat-degradation" title="Lap time trend over the clean laps (linear regression, each run on track fitted on its own). Positive: getting slower">
+                        <span class="stat-label">Degradation</span>
+                        <span class="stat-value" id="degradation-{{ pilot_index }}">–</span>
                     </div>
                     {% if pilot.top_speed or pilot.runs %}
                     <div class="stat stat-speed{% if pilot.top_speed and pilot.top_speed == result.top_speed %} is-session-best{% endif %}"

@@ -19,6 +19,7 @@
 - **Interactive pace:** tick or untick any lap to include or exclude it from a rider's average pace, best and worst lap. One button excludes lap 1 for everyone. Outside races, garage, out and in laps (more than 5% slower than the rider's best) start unticked.
 - **Sector times and ideal lap:** T1–T4 for every lap, the rider's best sector times highlighted, and the ideal lap (the sum of the best sectors).
 - **Top speed:** speed-trap speed for every lap, each rider's top speed, and the fastest of the session.
+- **Consistency and degradation:** standard deviation of each rider's clean laps, with a ranking of the whole field, and the lap time trend per lap (e.g. "+0.08 s/lap") from a linear regression, each run on track fitted on its own.
 - **Tyres (MotoGP, 2018 onwards):** front and rear compound of each run, slick or wet, and whether each tyre was new or already had laps on it.
 - **Charts:** lap-time chart for each rider with `Chart.js`.
 

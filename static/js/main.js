@@ -7,6 +7,7 @@ import { initRiderCharts, toggleRiderChart } from './charts.js';
 import { initComparison } from './comparison.js';
 import { initLaps, toggleFirstLaps, toggleLap } from './laps.js';
 import { initRaceNav } from './race-nav.js';
+import { initRanking } from './ranking.js';
 import { initSvgTrim } from './svg-trim.js';
 
 const pilotIndexOf = element => Number(element.closest('.pilot').dataset.pilotIndex);
@@ -25,6 +26,7 @@ document.addEventListener('click', event => {
 // Listeners first, so the comparison and charts see the initial lap selection
 initRiderCharts();
 initComparison();
+initRanking();
 initLaps();
 initSvgTrim();
 initRaceNav();

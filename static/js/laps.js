@@ -1,8 +1,9 @@
 // Rider cards: which laps are ticked, and the stats computed from them
-// (pace, best/worst lap, best sectors, ideal lap).
+// (pace, best/worst lap, best sectors, ideal lap, consistency, degradation).
 //
 // Laps are tracked by index, not by time: two laps can have the same time.
 
+import { cleanLaps, consistency, degradation, formatSlope, formatSpread } from './stats.js';
 import { formatTime, sectorToSeconds, timeToSeconds } from './time.js';
 
 // Outside races (practice, qualifying, tests), laps slower than this factor of the
@@ -10,7 +11,7 @@ import { formatTime, sectorToSeconds, timeToSeconds } from './time.js';
 // otherwise wreck the average pace
 const SLOW_LAP_FACTOR = 1.05;
 
-// pilotIndex -> { card, name, times, seconds, sectors, included }
+// pilotIndex -> { card, name, times, seconds, sectors, lapRuns, included, stats }
 const riders = new Map();
 const listeners = [];
 let firstLapsExcluded = false;
@@ -21,9 +22,15 @@ export function onRiderChange(listener) {
 }
 
 // A rider's data: { name, times: ["1:30.452"], seconds: [90.452], sectors: [[T1..T4]],
-// included: [true|false] }, or null
+// lapRuns: [tyre run index | null], included: [true|false],
+// stats: { sigma, slope, clean } (seconds, s/lap, number of clean laps) }, or null
 export function getRider(pilotIndex) {
     return riders.get(pilotIndex) ?? null;
+}
+
+// Every rider, as [pilotIndex, rider] pairs in card order
+export function allRiders() {
+    return [...riders.entries()];
 }
 
 export function initLaps() {
@@ -39,6 +46,8 @@ export function initLaps() {
             times,
             seconds,
             sectors: JSON.parse(card.dataset.sectors || '[]'),
+            lapRuns: JSON.parse(card.dataset.lapRuns || '[]'),
+            stats: { sigma: null, slope: null, clean: 0 },
             included: seconds.map(s => !excludeSlowLaps || s <= limit),
         });
         syncButtons(pilotIndex);
@@ -90,6 +99,7 @@ function refresh(pilotIndex) {
     const laps = rider.seconds.map((seconds, lap) => ({ lap, seconds })).filter(({ lap }) => rider.included[lap]);
     showPaceAndExtremes(pilotIndex, rider, laps);
     showBestSectors(pilotIndex, rider);
+    showConsistency(pilotIndex, rider);
     listeners.forEach(listener => listener(pilotIndex));
 }
 
@@ -140,4 +150,13 @@ function showBestSectors(pilotIndex, rider) {
     // Ideal lap: only when every sector has a time among the included laps
     const complete = sectorCount > 0 && best.every(Number.isFinite);
     setText(`ideal-lap-${pilotIndex}`, complete ? formatTime(best.reduce((sum, s) => sum + s, 0)) : '–');
+}
+
+// Consistency (spread of the clean laps) and degradation (lap time trend);
+// the rank in consistency is filled in by ranking.js, which sees every rider
+function showConsistency(pilotIndex, rider) {
+    const clean = cleanLaps(rider.seconds, rider.included, rider.lapRuns);
+    rider.stats = { sigma: consistency(clean), slope: degradation(clean), clean: clean.length };
+    setText(`consistency-${pilotIndex}`, formatSpread(rider.stats.sigma));
+    setText(`degradation-${pilotIndex}`, formatSlope(rider.stats.slope));
 }
