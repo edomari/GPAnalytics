@@ -1,11 +1,11 @@
-# Tooling configuration (the app itself is deployed from requirements.txt).
-
-[tool.ruff]
+# Ruff (lint) configuration. Kept out of pyproject.toml on purpose: Vercel
+# installs dependencies from pyproject.toml when it exists, instead of
+# requirements.txt.
 line-length = 120
 target-version = "py312"
 extend-exclude = ["api", "venv", ".venv"]
 
-[tool.ruff.lint]
+[lint]
 # pyflakes, pycodestyle, import order, bugbear, pyupgrade (safe subset), simplify
 select = ["F", "E", "W", "I", "B", "UP", "SIM"]
 ignore = [
@@ -14,19 +14,5 @@ ignore = [
     "SIM108",          # ternaries aren't always clearer
 ]
 
-[tool.ruff.lint.isort]
+[lint.isort]
 known-first-party = ["app", "config", "exceptions", "models", "utils"]
-
-[tool.mypy]
-python_version = "3.12"
-files = ["app.py", "config.py", "exceptions.py", "models", "utils"]
-ignore_missing_imports = true
-explicit_package_bases = true
-warn_unused_ignores = true
-warn_redundant_casts = true
-check_untyped_defs = true
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-addopts = "-q"
