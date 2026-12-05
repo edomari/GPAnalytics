@@ -2,14 +2,6 @@
    MotoGPStats — black / white / red, in the style of the MotoGP website.
    All colours live in the tokens below; [data-theme="dark"] overrides them.
    ========================================================================== */
-@font-face {
-    font-family: 'MotoGPText';
-    src: url('/static/fonts/MotoGPText-Regular.ttf') format('truetype');
-    font-weight: normal;
-    font-style: normal;
-    font-display: swap;
-}
-
 :root {
     --red: #c80502;
     --red-dark: #9e0402;
@@ -37,8 +29,9 @@
 
     color-scheme: light;
 
-    --font-display: 'Oswald', 'MotoGPText', 'Arial Narrow', sans-serif;
-    --font-text: 'MotoGPText', 'Helvetica Neue', Arial, sans-serif;
+    /* Both free Google Fonts (SIL Open Font License), loaded in _head.html */
+    --font-display: 'Oswald', 'Arial Narrow', sans-serif;
+    --font-text: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
     --slant: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     --wrap: 1180px;
 }
