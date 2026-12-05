@@ -5,6 +5,8 @@
 **GPAnalytics** breaks down the official MotoGP timing documents lap by lap: race pace, sector times, top speeds, tyre runs and a head-to-head comparison for every rider of a session, with seasons going back to 2006.
 
 > **Note:** It works for every class (MotoGP, Moto2, Moto3...) and session (practice, qualifying, sprint, race, tests), and reads the **Analysis** PDF of the session.
+>
+> GPAnalytics is an unofficial fan project, not affiliated with Dorna Sports or MotoGP™. See [License and disclaimer](#-license-and-disclaimer).
 
 ![Unticking a lap, opening a chart, switching to the dark theme and comparing two riders](images/screenshots/demo.gif)
 
@@ -135,3 +137,15 @@ mypy                 # type check
 - [ ] No-portrait handling (fallback silhouette or initials)
 - [ ] Moto2/Moto3 2018 Valencia test format (MyLaps/Orbits PDF)
 - [ ] Export (CSV/JSON of the laps, PNG of the charts)
+
+---
+
+## 📜 License and disclaimer
+
+The source code of GPAnalytics is released under the [MIT License](LICENSE).
+
+GPAnalytics is an **unofficial** project for personal and educational use. It is **not affiliated with, endorsed by or sponsored by** Dorna Sports S.L., MotoGP™, the teams or the riders.
+
+- **MotoGP™**, the class names, team names and logos are trademarks of their respective owners.
+- The timing data, results, rider and team pictures, event photos and circuit layouts are fetched at run time from the official MotoGP websites and remain the property of Dorna Sports S.L. and their respective owners. They are **not covered by the MIT License**.
+- The figures shown (pace, ideal lap, gaps, top speed, tyre data) are computed from the official documents and may contain errors: refer to the official MotoGP results for anything that matters.
