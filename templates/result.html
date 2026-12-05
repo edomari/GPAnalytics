@@ -2,21 +2,27 @@
 <html lang="en">
 <head>
 {% include '_head.html' %}
-    <title>{{ result.gp_name }} {{ result.year }} · {{ result.session_type }} — MotoGPStats</title>
+    <title>{{ title }} {{ result.year }} · {{ result.session_type }} — MotoGPStats</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
     <script src="/static/js/script.js" defer></script>
 </head>
-<body class="results">
+<body class="results" data-exclude-slow-laps="{{ 'false' if result.is_race else 'true' }}">
     {% include '_nav.html' %}
 
-    <section class="hero{% if event.track_map %} has-track{% endif %}">
+    <section class="hero{% if event.track_map %} has-track{% endif %}{% if event.background %} has-bg{% if event.background_kind == 'TOP' %} has-bg-dark{% endif %}{% endif %}">
+        {% if event.background %}
+        <img class="hero-bg" src="{{ thumb(event.background, 1600) }}"
+             srcset="{{ thumb_srcset(event.background, 1600, 2400) }}" sizes="100vw" alt="" aria-hidden="true"
+             decoding="async" fetchpriority="high"
+             onerror="this.closest('.hero').classList.remove('has-bg', 'has-bg-dark'); this.remove()">
+        {% endif %}
         <div class="hero-inner hero-split">
             <div class="hero-text">
                 <a href="/" class="back-link">&larr; Change session</a>
-                <span class="tag">{{ result.session_type }}</span>
+                <span class="tag">{% if result.is_test %}Test · {% endif %}{{ result.session_type }}</span>
                 <h1 class="hero-title results-title">
                     {% if event.flag %}<img class="flag" src="{{ thumb(event.flag, 200) }}" alt="{{ event.country or 'Country' }} flag">{% endif %}
-                    {{ result.gp_name }} <span>{{ result.year }}</span>
+                    {{ title }} <span>{{ result.year }}</span>
                 </h1>
                 {% if event.circuit_name %}
                 <p class="circuit-meta">
@@ -27,7 +33,8 @@
                     <button type="button" class="btn btn-light" aria-pressed="false" onclick="toggleAllFirstLaps(this)">
                         Exclude lap 1 for all riders
                     </button>
-                    <p class="hero-sub">Tick or untick a lap to include or exclude it from the race pace.</p>
+                    <p class="hero-sub">Tick or untick a lap to include or exclude it from the {{ 'race pace' if result.is_race else 'pace' }}.{% if not result.is_race %}
+                        Laps more than 5% slower than a rider's best (garage, out and in laps) start unticked.{% endif %}</p>
                 </div>
             </div>
 
@@ -42,7 +49,8 @@
         </div>
     </section>
 
-    <nav class="race-nav" aria-label="Other rounds">
+    {% set unit = 'test' if nav.test else 'round' %}
+    <nav class="race-nav" aria-label="Other {{ unit }}s">
         <div class="race-nav-inner">
             {% for side in ('prev', 'next') %}
                 {% set other = nav[side] %}
@@ -51,7 +59,7 @@
                    href="{{ url_for('results_nav', dir=side, **nav_params) }}">
                     <span class="race-nav-arrow" aria-hidden="true">{{ '&larr;'|safe if side == 'prev' else '&rarr;'|safe }}</span>
                     <span class="race-nav-text">
-                        <span class="race-nav-label">{{ 'Previous round' if side == 'prev' else 'Next round' }}</span>
+                        <span class="race-nav-label">{{ ('Previous ' if side == 'prev' else 'Next ') ~ unit }}</span>
                         <span class="race-nav-name">
                             {% if other.flag %}<img class="race-nav-flag" src="{{ other.flag }}" alt="" loading="lazy">{% endif %}
                             {{ other.name }}
@@ -60,11 +68,11 @@
                 </a>
                 {% else %}
                 <span class="race-nav-link race-nav-{{ side }} is-empty"
-                      aria-hidden="true">{{ 'First round of the season' if side == 'prev' else 'Last round so far' }}</span>
+                      aria-hidden="true">{{ ('First ' ~ unit ~ ' of the season') if side == 'prev' else ('Last ' ~ unit ~ ' so far') }}</span>
                 {% endif %}
 
                 {% if side == 'prev' and nav.round %}
-                <span class="race-nav-round">Round <strong>{{ nav.round }}</strong> / {{ nav.rounds }}</span>
+                <span class="race-nav-round">{{ unit | capitalize }} <strong>{{ nav.round }}</strong> / {{ nav.rounds }}</span>
                 {% endif %}
             {% endfor %}
         </div>
@@ -145,11 +153,12 @@
                      style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
                             {% if v.get('team_text_color') %}color: {{ v.team_text_color }};{% endif %}">
                     {% if v.get('team_bg') %}
-                    <div class="pilot-hero-bg" style="background-image: url('{{ thumb(v.team_bg, 400) }}');"></div>
+                    <div class="pilot-hero-bg" style="background-image: url('{{ thumb(v.team_bg, 400) }}'); background-image: image-set(url('{{ thumb(v.team_bg, 400) }}') 1x, url('{{ thumb(v.team_bg, 800) }}') 2x);"></div>
                     {% endif %}
 
                     {% if v.get('photo') %}
-                    <img class="rider-photo" src="{{ thumb(v.photo, 400) }}" alt=""
+                    <img class="rider-photo" src="{{ thumb(v.photo, 400) }}"
+                         srcset="{{ thumb(v.photo, 400) }} 1x, {{ thumb(v.photo, 800) }} 2x" alt=""
                          loading="lazy" decoding="async" onerror="this.remove()">
                     {% endif %}
 
@@ -261,6 +270,12 @@
                     <p class="chart-note">Lap 1 is always left out of the chart</p>
                 </div>
             </article>
+        {% else %}
+            <p class="empty-state">
+                No lap-by-lap times could be read from this document. Some older sessions and tests
+                only publish a classification, or use a timing format that isn't supported yet.
+                <a href="/">Choose another session</a>
+            </p>
         {% endfor %}
     </main>
 </body>

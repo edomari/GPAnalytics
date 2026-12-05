@@ -419,6 +419,46 @@ body {
 /* The track layout takes the place of the decorative stripes */
 .hero.has-track::after { display: none; }
 
+/* Event photo behind the results hero, darkened so the white text stays readable */
+.hero-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 70%;
+    pointer-events: none;
+}
+
+.hero.has-bg::before {
+    z-index: 1; /* above .hero-bg, below .hero-inner (z-index 1, later in the DOM) */
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        /* Dark only behind the text (left), the photo shows through on the right */
+        linear-gradient(90deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.45) 40%, rgba(0, 0, 0, 0.1) 75%, rgba(0, 0, 0, 0.05) 100%);
+    pointer-events: none;
+}
+
+/* Keep text and track layout readable on the brighter photo */
+.hero.has-bg .hero-text { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 18px rgba(0, 0, 0, 0.5); }
+.hero.has-bg .hero-text .btn { text-shadow: none; }
+.hero.has-bg .hero-sub { color: var(--white); }
+.hero.has-bg .track-map img { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 10px rgba(0, 0, 0, 0.6)); }
+
+/* TOP banners (2022 and some later events) come already darkened: barely add to it */
+.hero.has-bg-dark::before {
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.15) 45%, transparent 75%);
+}
+.hero.has-bg-dark .hero-bg { filter: brightness(1.25); }
+
+/* Narrow screens: the text covers the whole width, so darken evenly */
+@media (max-width: 720px) {
+    .hero.has-bg::before { background: rgba(0, 0, 0, 0.5); }
+    .hero.has-bg-dark::before { background: rgba(0, 0, 0, 0.2); }
+}
+
 .results-title {
     display: flex;
     align-items: center;
@@ -1151,3 +1191,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
 }
+
+/* Results page with no readable laps (old classification-only or unsupported documents) */
+.empty-state {
+    grid-column: 1 / -1;
+    background: var(--white);
+    border-top: 4px solid var(--black);
+    padding: 2rem;
+    line-height: 1.6;
+}
+.empty-state a { display: inline-block; margin-top: 0.75rem; font-weight: 700; }

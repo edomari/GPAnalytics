@@ -9,6 +9,11 @@ let chartInstances = {};
 // State of the global "exclude lap 1" toggle
 let firstLapsExcluded = false;
 
+// Outside races (practice, qualifying, tests), laps slower than this factor of the
+// rider's best lap start unticked: garage, out, in and cool-down laps would
+// otherwise wreck the average pace
+const SLOW_LAP_FACTOR = 1.05;
+
 const CHART_RED = '#c80502';
 const CHART_INK = '#111111';
 const CHART_GRID = '#e4e4e4';
@@ -17,16 +22,28 @@ const CHART_GRID = '#e4e4e4';
 const compareState = { a: null, b: null, lapsChart: null, gapChart: null };
 
 document.addEventListener('DOMContentLoaded', () => {
-    initComparison();
+    const excludeSlowLaps = document.body.dataset.excludeSlowLaps === 'true';
     document.querySelectorAll('.pilot[data-laps]').forEach(card => {
         const pilotIndex = Number(card.dataset.pilotIndex);
-        initializeSelectedTimes(pilotIndex, JSON.parse(card.dataset.laps));
+        initializeSelectedTimes(pilotIndex, JSON.parse(card.dataset.laps), excludeSlowLaps ? card : null);
     });
+    // After the laps: the comparison reads which ones are ticked
+    initComparison();
 });
 
-function initializeSelectedTimes(pilotIndex, lapTimes) {
+// `card` is given when slow laps should start unticked (see SLOW_LAP_FACTOR)
+function initializeSelectedTimes(pilotIndex, lapTimes, card = null) {
     selectedLapTimes[pilotIndex] = [...lapTimes];
     firstLapTimes[pilotIndex] = lapTimes.length > 0 ? lapTimes[0] : null;
+
+    if (card && lapTimes.length > 0) {
+        const limit = Math.min(...lapTimes.map(timeToSeconds)) * SLOW_LAP_FACTOR;
+        selectedLapTimes[pilotIndex] = lapTimes.filter(time => timeToSeconds(time) <= limit);
+        card.querySelectorAll('.lap-time').forEach(row => {
+            const button = row.querySelector('button');
+            if (button && timeToSeconds(row.dataset.time) > limit) setLapButton(button, false);
+        });
+    }
     refreshPilot(pilotIndex);
 }
 
@@ -101,15 +118,18 @@ function calculateAverageTime(pilotIndex) {
     averageDisplay.textContent = formatTime(total / laps.length);
 }
 
+// "1:30.452" or, for laps of an hour or more (garage time in tests), "3:42:46.250"
 function timeToSeconds(time) {
-    const parts = time.split(':');
-    return parseInt(parts[0]) * 60 + parseFloat(parts[1]);
+    return time.split(':').reduce((total, part) => total * 60 + parseFloat(part), 0);
 }
 
 function formatTime(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const secs = (seconds % 60).toFixed(3);
-    return `${minutes}:${secs.padStart(6, '0')}`;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = (seconds % 60).toFixed(3).padStart(6, '0');
+    return hours > 0
+        ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}`
+        : `${minutes}:${secs}`;
 }
 
 // Global toggle: excludes or re-includes lap 1 for every rider

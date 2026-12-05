@@ -172,11 +172,19 @@
                 if (!response.ok) throw new Error(tracks.error || "API Error");
 
                 gpSelect.innerHTML = '<option value="" disabled selected>-- Select Circuit --</option>';
-                tracks.forEach(track => {
-                    const option = document.createElement('option');
-                    option.value = track.id;
-                    option.textContent = track.name;
-                    gpSelect.appendChild(option);
+                // Grands Prix first, then the season's tests (e.g. the Valencia test), each in calendar order
+                [['Grands Prix', false], ['Tests', true]].forEach(([label, isTest]) => {
+                    const group = tracks.filter(track => Boolean(track.test) === isTest);
+                    if (!group.length) return;
+                    const optgroup = document.createElement('optgroup');
+                    optgroup.label = label;
+                    group.forEach(track => {
+                        const option = document.createElement('option');
+                        option.value = track.id;
+                        option.textContent = track.name;
+                        optgroup.appendChild(option);
+                    });
+                    gpSelect.appendChild(optgroup);
                 });
                 gpSelect.disabled = false;
             } catch (error) {

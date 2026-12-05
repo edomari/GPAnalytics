@@ -27,10 +27,11 @@ from config import config
 from utils import images
 from utils.events import (
     get_adjacent_events,
+    get_event,
     get_event_visuals,
-    get_events_of_year,
     get_season_events,
     get_seasons,
+    get_sibling_events,
 )
 from utils.http_client import get_json
 
@@ -84,8 +85,32 @@ def get_sessions_by_eventId(event_id: str, category_id: str) -> list:
     ]
 
 
+def session_file_urls(session_files) -> list:
+    """
+    The documents of a session as (url, menu_position) pairs, in menu order.
+
+    Grand Prix sessions describe each file as {"url": ..., "menu_position": ...},
+    while test sessions give the bare URL string: both shapes are accepted
+    (bare URLs keep the API's order).
+
+    :param session_files: The "session_files" object of a session.
+    :return: A list of (url, order) tuples, without empty URLs.
+    """
+    files = []
+    for position, file_data in enumerate((session_files or {}).values(), start=1):
+        if isinstance(file_data, dict):
+            url, order = file_data.get("url") or "", file_data.get("menu_position", 99)
+        else:
+            url, order = file_data or "", position
+        if isinstance(url, str) and url:
+            files.append((url, order))
+    files.sort(key=lambda f: f[1])
+    return files
+
+
 @functools.lru_cache(maxsize=32)
-def analyze_session(pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str) -> dict:
+def analyze_session(pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str,
+                    is_test: bool = False) -> dict:
     """
     Runs (and caches) the full analysis of a session.
 
@@ -99,6 +124,7 @@ def analyze_session(pdf_url: str, event_id: str, category_id: str, session_type:
         category_id=category_id,
         session_type=session_type,
         session_id=session_id,
+        is_test=is_test,
     ).process_data()
 
 
@@ -115,6 +141,21 @@ def thumb(url: str, width: int = 400) -> str:
     if not url or not images.is_allowed(url) or url.lower().endswith(".svg"):
         return url
     return url_for("image_thumbnail", u=url, w=width)
+
+
+@app.template_global()
+def thumb_srcset(url: str, *widths: int) -> str:
+    """
+    Template helper: a ``srcset`` value listing downscaled copies at several widths,
+    so high-DPI and wide screens get a sharper image (e.g. ``thumb_srcset(u, 1600, 2400)``).
+
+    :param url: The original image URL.
+    :param widths: The widths to offer, each one of images.ALLOWED_WIDTHS.
+    :return: The srcset value, or "" if the image can't be proxied.
+    """
+    if not url or not images.is_allowed(url) or url.lower().endswith(".svg"):
+        return ""
+    return ", ".join(f"{thumb(url, w)} {w}w" for w in widths)
 
 # ---------------------------------------------------------------------------
 # Centralized Error Handlers
@@ -210,7 +251,7 @@ def api_tracks(season_uuid: str):
     :rtype: tuple or flask.Response
     """
     try:
-        tracks = [{"id": e["id"], "name": e["name"]} for e in get_season_events(season_uuid)]
+        tracks = [{"id": e["id"], "name": e["name"], "test": e["test"]} for e in get_season_events(season_uuid)]
         return jsonify(tracks)
     except Exception as e:
         logger.error("Error fetching tracks: %s", e)
@@ -251,18 +292,10 @@ def api_sessions(event_id: str, category_id: str):
     sessions = []
     for session_id, session_type, session_files in raw_sessions:
         files = []
-        for file_key, file_data in session_files.items():
-            url = file_data.get("url", "")
-            if not url:
-                continue
+        for url, order in session_file_urls(session_files):
             display_name = url.rsplit("/", 1)[-1].replace(".pdf", "").replace(".PDF", "").replace("_", " ")
-            files.append({
-                "name": display_name,
-                "url": url,
-                "order": file_data.get("menu_position", 99),
-            })
+            files.append({"name": display_name, "url": url, "order": order})
 
-        files.sort(key=lambda f: f["order"])
         if files:
             sessions.append({"id": session_id, "type": session_type, "files": files})
 
@@ -309,11 +342,13 @@ def result():
         raise InvalidParameterError("The 'granPrix' and 'category' parameters are required")
 
     year, _ = parse_pdf_url(pdf_url)
+    event_info = get_event(event_id, year) or {}
+    is_test = bool(event_info.get("test"))
 
     # Track layout + flag come from a separate API call: run it alongside the analysis
     with ThreadPoolExecutor(max_workers=1) as pool:
         event_future = pool.submit(get_event_visuals, event_id, year)
-        analysis_result = analyze_session(pdf_url, event_id, category_id, session_type_form, session_id)
+        analysis_result = analyze_session(pdf_url, event_id, category_id, session_type_form, session_id, is_test)
         event = event_future.result()
 
     nav = get_adjacent_events(event_id, year)
@@ -325,7 +360,9 @@ def result():
         "doc": pdf_url.rsplit("/", 1)[-1],
     }
 
-    return render_template('result.html', result=analysis_result, event=event,
+    # Tests have no short GP code (or an odd one, e.g. "VC1"): title them by name
+    title = event_info.get("name", "").strip() if is_test else ""
+    return render_template('result.html', result=analysis_result, event=event, title=title or analysis_result["gp_name"],
                            nav=nav, nav_params=nav_params)
 
 
@@ -351,7 +388,7 @@ def _find_session_document(event_id: str, category_name: str, session_type: str,
     if not session:
         return None
 
-    urls = [f.get("url", "") for f in session[2].values() if f.get("url")]
+    urls = [url for url, _ in session_file_urls(session[2])]
     # Same file name first (e.g. Analysis.pdf), then any analysis document
     url = next((u for u in urls if u.rsplit("/", 1)[-1] == doc_name), None) \
         or next((u for u in urls if "analysis" in u.rsplit("/", 1)[-1].lower()), None)
@@ -382,7 +419,8 @@ def results_nav():
     if direction not in ('prev', 'next') or not (event_id and year and category_id and session_type):
         raise InvalidParameterError("Invalid navigation parameters")
 
-    events = get_events_of_year(year)
+    # Grands Prix navigate between Grands Prix, tests between tests
+    events = get_sibling_events(event_id, year)
     idx = next((i for i, e in enumerate(events) if e["id"] == event_id), None)
     if idx is None:
         raise DataNotFoundError("Event not found in its season")

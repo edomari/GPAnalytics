@@ -1,6 +1,7 @@
 """
 Extraction and analysis of lap times from MotoGP analysis PDFs.
 """
+import bisect
 import logging
 import re
 import unicodedata
@@ -20,8 +21,9 @@ from utils.riders import (
 
 logger = logging.getLogger(__name__)
 
-# Lap time in the minute'seconds.milliseconds format (e.g. 1'56.626)
-_LAP_TIME_RE = re.compile(r"(\d{1,2})'(\d{2}\.\d{3})")
+# Lap time in the minute'seconds.milliseconds format (e.g. 1'56.626), with an hours
+# prefix when it's an hour or longer (e.g. 3:42'46.250: a long stop in the garage in a test)
+_LAP_TIME_RE = re.compile(r"(?:(\d{1,2}):)?(\d{1,2})'(\d{2}\.\d{3})")
 
 # Number of sectors (T1..T4) in a MotoGP analysis
 SECTOR_COUNT = 4
@@ -59,15 +61,28 @@ def parse_sectors(rest: str) -> List[Optional[str]]:
     return sectors + [None] * (SECTOR_COUNT - len(sectors))
 
 
+# Old test results file name: <year>_<event>_<document>[_<day>].pdf
+_TEST_FILE_RE = re.compile(r"^(\d{4})_(.+?)_(?:analysis|classification|[a-z]+)(?:_\d+)?\.pdf$", re.IGNORECASE)
+
+
 def parse_pdf_url(pdf_url: str) -> Tuple[int, str]:
     """
     Extracts the year and GP acronym from a results PDF URL,
     e.g. .../files/results/2026/THA/MotoGP/RAC/Analysis.pdf -> (2026, "THA").
 
+    Tests up to ~2021 use a flat folder instead,
+    e.g. .../files/testresults/2016_MotoGP_Test__Valencia_analysis_1.pdf -> (2016, "MotoGP Test Valencia").
+
     :raises DataNotFoundError: If the year or GP cannot be extracted from the URL.
     """
     parts = pdf_url.rstrip("/").split("/")
     try:
+        if "testresults" in parts:
+            file_name = parts[parts.index("testresults") + 1]
+            match = _TEST_FILE_RE.match(file_name)
+            if not match:
+                raise ValueError(file_name)
+            return int(match.group(1)), " ".join(match.group(2).replace("_", " ").split())
         idx = parts.index("results")
         return int(parts[idx + 1]), parts[idx + 2]
     except (ValueError, IndexError) as exc:
@@ -112,7 +127,86 @@ def _rider_patterns(rider) -> List[re.Pattern]:
         # Fallback for name variants (e.g. "Alex" vs "Alexander"): first-name prefix
         # + first surname word, still on the same line
         re.compile(rf"{start}{re.escape(name[:2])}[^\n]*?(?i:{first_surname})(?![a-z])"),
+        # Long names are cut short in some headers, either at the end of the line
+        # ("Toprak RAZGATLIOGL") or right before the glued position ("Katsuyuki NAKASU2nd"):
+        # full first name + the first letters of the surname, in capitals as printed
+        re.compile(rf"{start}{re.escape(name)}[^\S\n]+(?i:{re.escape(surname[:4])})[A-Z]*(?![a-z])"),
     ]
+
+
+_TEAM_STYLE_KEYS = ("team_color", "team_text_color", "team_bg")
+
+# Words that say nothing about which team it is ("Yamaha Factory Racing" vs "Ducati Team")
+_GENERIC_TEAM_WORDS = {
+    "team", "racing", "factory", "motogp", "moto", "gp", "official", "the", "with", "by",
+    "and", "de", "di", "mgp", "moto2", "moto3", "motoe",
+}
+
+
+def _team_words(name: str) -> set:
+    """The distinctive words of a team name, lower-cased ("Repsol Honda Team" -> {"repsol", "honda"})."""
+    return {w for w in re.findall(r"[a-z]+", (name or "").lower()) if w not in _GENERIC_TEAM_WORDS}
+
+
+def _same_team(entry_team: str, profile_team: str) -> bool:
+    """
+    Whether the profile's team plausibly is the team entered at the event. Renamed
+    teams keep a word ("Repsol Honda Team" / "Honda HRC Castrol", "Mission Winnow
+    Ducati" / "Ducati Lenovo Team"); wrong links don't ("Avintia Blusens" / "Honda HRC
+    Castrol"). Unknown on either side counts as a match.
+    """
+    entry_words, profile_words = _team_words(entry_team), _team_words(profile_team)
+    if not entry_words or not profile_words:
+        return True
+    return bool(entry_words & profile_words)
+
+
+def _fill_team_visuals(riders, visuals_by_uuid: dict) -> dict:
+    """
+    Sets each rider's team as entered for this event, and fixes its visuals.
+
+    - Name: the entry list's, when there is one. The rider profile links every past
+      season to the team as it is today ("Repsol Honda Team" 2012 -> "Honda HRC Castrol")
+      and some links are plain wrong, while the entry list has the name of that weekend.
+    - Colours and background: the profile's, unless its team clearly isn't the one
+      entered (see _same_team; e.g. Hiroshi Aoyama, Avintia Blusens in 2012, is linked
+      to Honda HRC): then they are dropped. Riders left without any (also replacements
+      and wildcards with "team": null, e.g. Katsuyuki Nakasuga at Valencia 2012) take
+      them from a rider entered for the same team at this event.
+
+    :param riders: The event's riders (with their entry-list team).
+    :param visuals_by_uuid: rider UUID -> visuals, from get_riders_visuals (not modified:
+        those dicts are cached).
+    :return: A new rider UUID -> visuals mapping.
+    """
+    completed = dict(visuals_by_uuid)
+    for rider in riders:
+        visuals = dict(visuals_by_uuid.get(rider.id) or {})
+        if rider.team and not _same_team(rider.team, visuals.get("team_name", "")):
+            logger.debug("Profile team %r isn't %r for %s: dropping its style",
+                         visuals.get("team_name"), rider.team, rider.full_name)
+            for key in _TEAM_STYLE_KEYS:
+                visuals.pop(key, None)
+        if rider.team:
+            visuals["team_name"] = rider.team
+        if visuals and rider.id:
+            completed[rider.id] = visuals
+
+    team_style = {}
+    for rider in riders:
+        visuals = completed.get(rider.id) or {}
+        if not (rider.team and visuals.get("team_color")):
+            continue
+        style = {k: visuals.get(k, "") for k in _TEAM_STYLE_KEYS}
+        # Prefer a teammate whose style includes the background picture
+        if rider.team not in team_style or (style["team_bg"] and not team_style[rider.team]["team_bg"]):
+            team_style[rider.team] = style
+
+    for rider in riders:
+        visuals = completed.get(rider.id)
+        if visuals is not None and not visuals.get("team_color") and rider.team in team_style:
+            completed[rider.id] = {**visuals, **team_style[rider.team]}
+    return completed
 
 
 class SessionAnalyzer:
@@ -121,8 +215,12 @@ class SessionAnalyzer:
     Maintains state (URL, ID) to avoid repeatedly passing parameters.
     """
 
-    def __init__(self, pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str = ""):
+    def __init__(self, pdf_url: str, event_id: str, category_id: str, session_type: str, session_id: str = "",
+                 is_test: bool = False):
         self.pdf_url = pdf_url
+        # Tests: test riders aren't in the entry list, and slow laps (garage,
+        # out laps) are excluded from the pace by default (see the page)
+        self.is_test = is_test
         self.event_id = event_id
         self.category_id = category_id
         self.session_type = session_type
@@ -173,7 +271,8 @@ class SessionAnalyzer:
         for line in text_block.splitlines():
             match = _LAP_TIME_RE.search(line)
             if match:
-                lap_times.append(f"{match.group(1)}:{match.group(2)}")
+                hours, minutes, seconds = match.groups()
+                lap_times.append(f"{hours}:{minutes.zfill(2)}:{seconds}" if hours else f"{minutes}:{seconds}")
                 sectors.append(parse_sectors(line[match.end():]))
 
         return lap_times, sectors
@@ -197,7 +296,7 @@ class SessionAnalyzer:
         def line_of(pos: int) -> int:
             return text.count("\n", 0, pos)
 
-        for level in range(2):
+        for level in range(max((len(p) for p in patterns.values()), default=0)):
             for rider in riders:
                 if rider.full_name in found or len(patterns[rider.full_name]) <= level:
                     continue
@@ -233,9 +332,10 @@ class SessionAnalyzer:
                 get_race_classification, self.session_id
             ) if is_race else None
 
-            riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year)
+            riders = get_riders_info(self.event_id, self.category_id, self.session_id, self.year,
+                                     include_classified=self.is_test)
             # All profiles are fetched in parallel, while the PDF is still being parsed
-            visuals_by_uuid = get_riders_visuals((r.id for r in riders), self.year)
+            visuals_by_uuid = _fill_team_visuals(riders, get_riders_visuals((r.id for r in riders), self.year))
 
             text = text_future.result()
             classification = classification_future.result() if classification_future else {}
@@ -251,6 +351,10 @@ class SessionAnalyzer:
         # 1. Find the riders' positions within the text
         pilot_positions = self._locate_riders(text, riders)
 
+        # Every rider header ("1st Runs=10 Total laps=52 ...") in practice, test and
+        # recent race PDFs, including riders we can't name (e.g. "Yamaha TEST1" in tests)
+        header_marks = [m.start() for m in re.finditer(r"Runs=", text)]
+
         # 2. Extract lap times and visuals for each rider
         pilots_data = []
         for i, (start_idx, name) in enumerate(pilot_positions):
@@ -259,6 +363,11 @@ class SessionAnalyzer:
                 if i + 1 < len(pilot_positions)
                 else len(text)
             )
+            # A rider's laps follow their own header and stop at the next one, so an
+            # unrecognised rider's laps aren't added to the previous rider
+            following = bisect.bisect_right(header_marks, start_idx)
+            if following + 1 < len(header_marks):
+                end_idx = min(end_idx, header_marks[following + 1])
             pilot_block = text[start_idx:end_idx]
             lap_times, sectors = self._extract_laps(pilot_block)
 
@@ -279,5 +388,6 @@ class SessionAnalyzer:
             "gp_name": self.gp_name,
             "session_type": self.session_type,
             "is_race": is_race,
+            "is_test": self.is_test,
             "pilots": pilots_data
         }

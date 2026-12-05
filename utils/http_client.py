@@ -93,6 +93,25 @@ def get_bytes(url: str) -> Optional[bytes]:
     return response.content
 
 
+def url_exists(url: str) -> Optional[bool]:
+    """
+    Whether a URL answers 200 to a HEAD request (nothing is downloaded).
+    Used to skip assets the API lists but the host no longer serves.
+
+    :param url: The URL to check.
+    :return: True if it exists, False on any other status, None if the host
+             couldn't be reached (unknown: callers shouldn't remember it).
+    """
+    try:
+        response = session.head(url, timeout=config.HTTP_TIMEOUT_SECONDS, allow_redirects=True)
+    except requests.exceptions.RequestException as exc:
+        logger.warning("Network error checking %s: %s", url, exc)
+        return None
+    if response.status_code != 200:
+        logger.info("Asset unavailable (HTTP %s): %s", response.status_code, url)
+    return response.status_code == 200
+
+
 def get_pdf_data(url: str) -> Optional[BytesIO]:
     """
     Downloads a PDF.

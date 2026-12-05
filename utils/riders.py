@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Dict, Iterable, List
 
+import requests
+
 from config import config
 from utils.http_client import POOL_SIZE, get_json
 
@@ -37,7 +39,8 @@ class Rider:
         return f"{self.name} {self.surname}".strip()
 
 
-def get_riders_info(event_id: str, category_id: str, session_id: str = "", year: int = 0) -> List[Rider]:
+def get_riders_info(event_id: str, category_id: str, session_id: str = "", year: int = 0,
+                    include_classified: bool = False) -> List[Rider]:
     """
     Retrieves the entry list for a specific event and category.
 
@@ -54,10 +57,15 @@ def get_riders_info(event_id: str, category_id: str, session_id: str = "", year:
     :type session_id: str
     :param year: The season year (required for fallback).
     :type year: int
+    :param include_classified: Also add the session's classified riders missing from the
+        entry list (tests: test riders and guests ride without being entered).
     :return: A list of Rider objects, or an empty list if both endpoints fail.
     :rtype: list
     """
     riders = _get_riders_from_entries(event_id, category_id)
+    if riders and include_classified:
+        entered = {r.id for r in riders}
+        riders += [r for r in _get_riders_from_classification(session_id, year) if r.id not in entered]
     if riders:
         return riders
 
@@ -124,21 +132,23 @@ def _get_riders_from_classification(session_id: str, year: int) -> List[Rider]:
         logger.warning("Missing session_id: unable to use classification fallback")
         return []
 
-    url = (
-        f"{config.API_BASE_URL}/results/session/{session_id}"
-        f"/classification"
-    )
+    url = f"{config.API_BASE_URL}/results/session/{session_id}/classification"
     try:
-        data = get_json(url)
-        logger.info("Found url: %s", url)
+        try:
+            data = get_json(url)
+        except requests.exceptions.HTTPError as e:
+            # Test sessions answer 400 unless asked with ?test=true
+            if e.response is None or e.response.status_code != 400:
+                raise
+            data = get_json(url + "?test=true")
     except Exception as e:
         logger.error("Error in classification fallback (session %s): %s", session_id, e)
         return []
 
     riders: List[Rider] = []
-    for entry in data.get("classification", []):
-        rider_data = entry.get("rider", {})
-        full_name = rider_data.get("full_name", "").strip()
+    for entry in data.get("classification") or []:
+        rider_data = entry.get("rider") or {}
+        full_name = (rider_data.get("full_name") or "").strip()
         if not full_name:
             continue
 
@@ -146,14 +156,15 @@ def _get_riders_from_classification(session_id: str, year: int) -> List[Rider]:
         name = name_parts[0]
         surname = name_parts[1] if len(name_parts) > 1 else ""
 
+        # Old test classifications have null constructor/team/country fields
         riders.append(Rider(
-            id=entry.get("rider", {}).get("riders_id", ""),
+            id=rider_data.get("riders_id") or "",
             number=str(rider_data.get("number") or ""),
-            constructor=entry.get("constructor", {}).get("name", ""),
-            team=(entry.get("team") or {}).get("name", ""),
+            constructor=(entry.get("constructor") or {}).get("name") or "",
+            team=(entry.get("team") or {}).get("name") or "",
             surname=surname,
             name=name,
-            nationality=rider_data.get("country", {}).get("iso", ""),
+            nationality=(rider_data.get("country") or {}).get("iso") or "",
         ))
     return riders
 

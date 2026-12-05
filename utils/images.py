@@ -19,8 +19,10 @@ from utils.http_client import get_bytes
 logger = logging.getLogger(__name__)
 
 ALLOWED_PREFIX = "https://photos.motogp.com/"
-ALLOWED_WIDTHS = (200, 400, 800)
-WEBP_QUALITY = 78
+# 800 doubles as the 2x version of the 400px card images; 1600/2400 are the
+# full-width event backgrounds (the browser picks one through srcset)
+ALLOWED_WIDTHS = (200, 400, 800, 1600, 2400)
+WEBP_QUALITY = 84
 
 
 def is_allowed(url: str) -> bool:
