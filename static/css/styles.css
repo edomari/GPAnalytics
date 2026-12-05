@@ -1290,6 +1290,33 @@ body {
 .col-gap.is-out { font-size: 0.72rem; color: var(--grey-500); }
 
 /* ==========================================================================
+   FOOTER (shared, always dark like the nav): unofficial-project disclaimer
+   ========================================================================== */
+.site-footer {
+    background: var(--black);
+    color: var(--on-dark-muted);
+    border-top: 4px solid var(--red);
+}
+.site-footer-inner {
+    max-width: var(--wrap);
+    margin: 0 auto;
+    padding: 1.5rem 1.5rem 1.75rem;
+    font-size: 0.82rem;
+    line-height: 1.6;
+}
+.site-footer p { margin: 0; max-width: 72ch; }
+.site-footer strong { color: var(--white); font-weight: 600; }
+.site-footer a { color: var(--white); text-decoration: underline; text-underline-offset: 2px; }
+.site-footer a:hover { color: var(--red-text); }
+.site-footer-meta {
+    margin-top: 0.75rem !important;
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+/* ==========================================================================
    LOADING SCREEN (while the server parses the PDF; see loading.js)
    ========================================================================== */
 .loading-screen {
