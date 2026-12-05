@@ -1,6 +1,6 @@
 /* ==========================================================================
    MotoGPStats — black / white / red, in the style of the MotoGP website.
-   All colours live in the tokens below.
+   All colours live in the tokens below; [data-theme="dark"] overrides them.
    ========================================================================== */
 @font-face {
     font-family: 'MotoGPText';
@@ -23,10 +23,45 @@
     --grey-100: #f3f3f3;
     --white: #fff;
 
+    /* Roles that flip in the dark theme. --white / --black stay literal for the
+       always-dark parts (nav, hero, black stat tiles) and the text on them. */
+    --surface: #fff;          /* cards, inputs, table heads */
+    --surface-alt: #fafafa;   /* striped rows */
+    --contrast: #000;         /* black accents on surfaces: borders, ticks, buttons */
+    --on-contrast: #fff;      /* text/ticks drawn on --contrast */
+    --on-dark-muted: #c9c9c9; /* secondary text on the always-dark parts */
+    --red-text: var(--red);   /* red used for text (brighter in the dark theme, for contrast) */
+    --shadow: rgba(0, 0, 0, 0.06);
+    --skeleton: #e6e6e6;
+    --skeleton-shine: #f5f5f5;
+
+    color-scheme: light;
+
     --font-display: 'Oswald', 'MotoGPText', 'Arial Narrow', sans-serif;
     --font-text: 'MotoGPText', 'Helvetica Neue', Arial, sans-serif;
     --slant: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     --wrap: 1180px;
+}
+
+/* Dark theme: neutral scale inverted, surfaces dark, accents light. Red stays. */
+:root[data-theme="dark"] {
+    --ink: #ececec;
+    --carbon: #1b1b1b;
+    --grey-700: #c4c4c4;
+    --grey-500: #9a9a9a;
+    --grey-300: #4f4f4f;
+    --grey-200: #2c2c2c;
+    --grey-100: #0c0c0c;
+    --surface: #161616;
+    --surface-alt: #1b1b1b;
+    --contrast: #f2f2f2;
+    --on-contrast: #000;
+    --red-text: #ff4a42;
+    --shadow: rgba(0, 0, 0, 0.5);
+    --skeleton: #222;
+    --skeleton-shine: #2e2e2e;
+
+    color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -83,7 +118,7 @@ body {
 }
 
 .brand img { width: 32px; height: 32px; }
-.brand strong { color: var(--red); font-weight: 700; }
+.brand strong { color: var(--red-text); font-weight: 700; }
 
 .site-nav-tag {
     font-family: var(--font-display);
@@ -91,8 +126,30 @@ body {
     text-transform: uppercase;
     font-size: 0.8rem;
     letter-spacing: 0.12em;
-    color: var(--grey-300);
+    color: var(--on-dark-muted);
 }
+
+.site-nav-end { display: flex; align-items: center; gap: 1.25rem; }
+
+/* Light / dark theme switch: moon in the light theme, sun in the dark one */
+.theme-toggle {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 1px solid #3a3a3a;
+    background: transparent;
+    color: var(--white);
+    cursor: pointer;
+    transition: border-color 0.2s ease, color 0.2s ease;
+}
+.theme-toggle:hover { border-color: var(--red); color: var(--red-text); }
+.theme-toggle svg { width: 1.1rem; height: 1.1rem; fill: currentColor; stroke: currentColor; stroke-width: 0; }
+.theme-toggle .icon-sun path { fill: none; stroke-width: 2; stroke-linecap: round; }
+.theme-toggle .icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
 
 /* ==========================================================================
    HERO (shared black band under the nav)
@@ -136,7 +193,7 @@ body {
     text-transform: uppercase;
     letter-spacing: 0.16em;
     font-size: 0.8rem;
-    color: var(--red);
+    color: var(--red-text);
 }
 
 .hero-title {
@@ -151,11 +208,11 @@ body {
     max-width: 16ch;
 }
 
-.hero-title span { color: var(--red); }
+.hero-title span { color: var(--red-text); }
 
 .hero-sub {
     margin: 0;
-    color: var(--grey-300);
+    color: var(--on-dark-muted);
     font-size: 0.95rem;
     max-width: 52ch;
     line-height: 1.5;
@@ -208,7 +265,7 @@ body {
 }
 
 .btn-light { background: var(--white); color: var(--black); }
-.btn-light:hover { background: var(--grey-200); }
+.btn-light:hover { background: #e4e4e4; } /* on the always-dark hero: not themed */
 .btn-light[aria-pressed="true"] { background: var(--red); color: var(--white); }
 
 .btn-arrow { transition: transform 0.2s ease; }
@@ -228,7 +285,7 @@ body {
     z-index: 2;
     margin-top: -1.25rem;
     max-width: 720px;
-    background: var(--white);
+    background: var(--surface);
     border-top: 4px solid var(--red);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
     padding: 1.75rem 1.75rem 2rem;
@@ -315,8 +372,8 @@ body {
 }
 
 .pipeline-step:has(select:not(:disabled)) .step-indicator {
-    background: var(--black);
-    color: var(--white);
+    background: var(--contrast);
+    color: var(--on-contrast);
 }
 
 .pipeline-step:has(select:valid:not(:disabled)) .step-indicator {
@@ -360,9 +417,9 @@ body {
     font-size: 1.05rem;
     text-transform: uppercase;
     padding: 0.7rem 2.5rem 0.7rem 0.9rem;
-    background: var(--white);
+    background: var(--surface);
     border: 1px solid var(--grey-300);
-    border-bottom: 2px solid var(--black);
+    border-bottom: 2px solid var(--contrast);
     border-radius: 0;
     color: var(--ink);
     appearance: none;
@@ -379,7 +436,7 @@ body {
    RESULTS — header
    ========================================================================== */
 .back-link {
-    color: var(--grey-300);
+    color: var(--on-dark-muted);
     text-decoration: none;
     font-family: var(--font-display);
     font-weight: 500;
@@ -503,12 +560,12 @@ body {
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--grey-300);
+    color: var(--on-dark-muted);
 }
 .conditions .cond-track.is-wet { color: #8fc1ff; font-weight: 700; }
 
 .circuit-meta .sep {
-    color: var(--red);
+    color: var(--red-text);
     margin: 0 0.6em;
     font-style: italic;
     font-weight: 700;
@@ -533,7 +590,7 @@ body {
 
 /* Previous / next round */
 .race-nav {
-    background: var(--white);
+    background: var(--surface);
     border-bottom: 1px solid var(--grey-200);
 }
 
@@ -569,8 +626,8 @@ body {
     justify-content: center;
     width: 2.6rem;
     height: 2.6rem;
-    background: var(--black);
-    color: var(--white);
+    background: var(--contrast);
+    color: var(--on-contrast);
     font-size: 1.2rem;
     clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
     transition: background-color 0.15s ease;
@@ -591,7 +648,7 @@ body {
     font-size: 0.7rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--red);
+    color: var(--red-text);
 }
 
 .race-nav-name {
@@ -658,9 +715,9 @@ body {
 }
 
 .pilot {
-    background: var(--white);
-    border-top: 4px solid var(--black);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+    background: var(--surface);
+    border-top: 4px solid var(--contrast);
+    box-shadow: 0 6px 20px var(--shadow);
     display: flex;
     flex-direction: column;
 }
@@ -781,10 +838,10 @@ body {
 }
 
 .stat-pace { background: var(--black); }
-.stat-pace .stat-label { color: var(--grey-300); }
+.stat-pace .stat-label { color: var(--on-dark-muted); }
 .stat-pace .stat-value { color: var(--white); font-size: 1.3rem; }
-.stat-best .stat-value { color: var(--red); }
-.stat-ideal .stat-value { color: var(--red); font-size: 1.3rem; }
+.stat-best .stat-value { color: var(--red-text); }
+.stat-ideal .stat-value { color: var(--red-text); font-size: 1.3rem; }
 
 /* Lap list */
 .laps-list {
@@ -803,7 +860,7 @@ body {
     border-bottom: 1px solid var(--grey-100);
 }
 
-.lap-time:nth-child(even) { background: #fafafa; }
+.lap-time:nth-child(even) { background: var(--surface-alt); }
 
 /* Column header of the lap list (sector names), stays visible while scrolling */
 .lap-head {
@@ -814,7 +871,7 @@ body {
     grid-template-columns: 4rem 1fr 1.35rem;
     gap: 0.75rem;
     padding: 0.3rem 1rem;
-    background: var(--white);
+    background: var(--surface);
     border-bottom: 1px solid var(--grey-200);
     font-family: var(--font-display);
     font-weight: 600;
@@ -876,8 +933,8 @@ body {
     height: 1.25rem;
     border-radius: 50%;
     border: 3px solid var(--grey-300);
-    background: var(--ink);
-    color: var(--white);
+    background: #111;
+    color: #fff;
     font-family: var(--font-display);
     font-size: 0.62rem;
     font-weight: 700;
@@ -895,7 +952,7 @@ body {
 .tyre-pair { display: inline-flex; gap: 0.15rem; }
 
 .stat-value small { font-size: 0.65em; color: var(--grey-500); font-weight: 500; }
-.stat-speed.is-session-best .stat-value { color: var(--red); }
+.stat-speed.is-session-best .stat-value { color: var(--red-text); }
 
 .sector {
     font-family: var(--font-display);
@@ -906,7 +963,7 @@ body {
 }
 
 /* Best time of each sector among the selected laps */
-.sector.is-best-sector { color: var(--red); font-weight: 700; }
+.sector.is-best-sector { color: var(--red-text); font-weight: 700; }
 
 .lap-label {
     font-family: var(--font-display);
@@ -935,7 +992,7 @@ body {
 
 /* Best lap among the selected ones */
 .lap-time.is-best { box-shadow: inset 3px 0 0 var(--red); }
-.lap-time.is-best .lap-value { color: var(--red); font-weight: 700; }
+.lap-time.is-best .lap-value { color: var(--red-text); font-weight: 700; }
 
 /* Include / exclude checkbox */
 .lap-time button {
@@ -950,8 +1007,8 @@ body {
 }
 
 .lap-time button.selected {
-    background: var(--black);
-    border: 2px solid var(--black);
+    background: var(--contrast);
+    border: 2px solid var(--contrast);
 }
 
 .lap-time button.selected::after {
@@ -961,13 +1018,13 @@ body {
     top: 45%;
     width: 0.3rem;
     height: 0.6rem;
-    border-right: 2px solid var(--white);
-    border-bottom: 2px solid var(--white);
+    border-right: 2px solid var(--on-contrast);
+    border-bottom: 2px solid var(--on-contrast);
     transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .lap-time button.unselected {
-    background: var(--white);
+    background: var(--surface);
     border: 2px solid var(--grey-300);
 }
 
@@ -978,9 +1035,9 @@ body {
 
 .chart-toggle-btn {
     width: 100%;
-    background: var(--white);
-    color: var(--black);
-    border: 2px solid var(--black);
+    background: var(--surface);
+    color: var(--contrast);
+    border: 2px solid var(--contrast);
     font-family: var(--font-display);
     font-weight: 700;
     font-style: italic;
@@ -994,8 +1051,8 @@ body {
 
 .chart-toggle-btn:hover,
 .chart-toggle-btn[aria-expanded="true"] {
-    background: var(--black);
-    color: var(--white);
+    background: var(--contrast);
+    color: var(--on-contrast);
 }
 
 .chart-panel {
@@ -1066,9 +1123,9 @@ body {
 }
 
 .compare-inner {
-    background: var(--white);
+    background: var(--surface);
     border-top: 4px solid var(--red);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+    box-shadow: 0 6px 20px var(--shadow);
 }
 
 .compare-head {
@@ -1090,7 +1147,7 @@ body {
     font-size: 1.35rem;
 }
 
-.compare-title span { color: var(--red); }
+.compare-title span { color: var(--red-text); }
 
 .compare-pickers {
     display: flex;
@@ -1111,7 +1168,7 @@ body {
     flex: none;
 }
 
-.compare-picker-a .compare-swatch { background: var(--red); }
+.compare-picker-a .compare-swatch { background: var(--red-text); }
 .compare-picker-b .compare-swatch { background: var(--ink); }
 
 .compare-picker .select-wrapper { display: block; flex: 1; }
@@ -1125,9 +1182,9 @@ body {
     text-transform: uppercase;
     padding: 0.5rem 2.2rem 0.5rem 0.75rem;
     border: 2px solid var(--grey-200);
-    border-bottom-color: var(--black);
+    border-bottom-color: var(--contrast);
     border-radius: 0;
-    background: var(--white);
+    background: var(--surface);
     color: var(--ink);
     cursor: pointer;
 }
@@ -1194,7 +1251,7 @@ body {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: var(--white);
+    background: var(--surface);
     border-bottom: 1px solid var(--grey-200);
     font-weight: 600;
     font-size: 0.66rem;
@@ -1206,7 +1263,7 @@ body {
     white-space: nowrap;
 }
 
-.compare-table thead .col-a { color: var(--red); }
+.compare-table thead .col-a { color: var(--red-text); }
 .compare-table thead .col-b { color: var(--ink); }
 
 .compare-table tbody th,
@@ -1218,10 +1275,10 @@ body {
 }
 
 .compare-table tbody th { font-weight: 500; color: var(--grey-500); }
-.compare-table tbody tr:nth-child(even) { background: #fafafa; }
+.compare-table tbody tr:nth-child(even) { background: var(--surface-alt); }
 
 .compare-table td.is-faster { font-weight: 700; }
-.compare-table .faster-a { color: var(--red); }
+.compare-table .faster-a { color: var(--red-text); }
 .compare-table .faster-b { color: var(--ink); font-weight: 700; }
 .compare-table td.faster-a { font-weight: 700; }
 
@@ -1238,6 +1295,93 @@ body {
 .compare-sectors .faster-b { font-weight: 500; }
 
 .col-gap.is-out { font-size: 0.72rem; color: var(--grey-500); }
+
+/* ==========================================================================
+   LOADING SCREEN (while the server parses the PDF; see loading.js)
+   ========================================================================== */
+.loading-screen {
+    position: fixed;
+    inset: 64px 0 0; /* under the sticky nav (60px + 4px border) */
+    z-index: 9;
+    overflow: hidden;
+    background: var(--grey-100);
+    animation: loading-in 0.2s ease both;
+}
+body.is-loading-page { overflow: hidden; }
+
+.loading-hero { background: var(--black); color: var(--white); }
+.loading-hero-inner {
+    max-width: var(--wrap);
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem 2.25rem;
+}
+.loading-eyebrow {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.75rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--red-text);
+}
+.loading-title {
+    margin: 0.3rem 0 1.4rem;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    text-transform: uppercase;
+    font-size: clamp(1.5rem, 4vw, 2.6rem);
+    line-height: 1.1;
+}
+.loading-bar {
+    height: 4px;
+    max-width: 520px;
+    background: #2a2a2a;
+    overflow: hidden;
+}
+.loading-bar span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--red);
+    box-shadow: 0 0 10px var(--red);
+}
+.loading-step {
+    min-height: 1.4em;
+    margin: 0.75rem 0 0;
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    letter-spacing: 0.04em;
+    color: var(--on-dark-muted);
+}
+
+.loading-cards {
+    max-width: var(--wrap);
+    margin: 2rem auto 0;
+    padding: 0 1.5rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1.5rem;
+}
+.skeleton-card {
+    background: var(--surface);
+    border-top: 4px solid var(--grey-200);
+    padding-bottom: 1rem;
+    display: grid;
+    gap: 0.75rem;
+}
+.sk {
+    background: linear-gradient(90deg, var(--skeleton) 0%, var(--skeleton-shine) 50%, var(--skeleton) 100%);
+    background-size: 200% 100%;
+    animation: skeleton-shine 1.3s linear infinite;
+}
+.sk-hero { height: 130px; }
+.sk-line { height: 0.9rem; margin: 0 1rem; width: 70%; }
+.sk-line.short { width: 40%; }
+.sk-rows { height: 160px; margin: 0 1rem; }
+
+@keyframes skeleton-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes loading-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ==========================================================================
    RESPONSIVE & MOTION
@@ -1267,19 +1411,58 @@ body {
     .compare-picker select { min-width: 0; width: 100%; }
     .compare-picker { flex: 1 1 100%; }
     .compare-vs { display: none; }
-    .col-sectors { display: none; }
     .site-nav-tag { display: none; }
+    .compare-body { padding: 1rem 0.75rem; }
+
+    /* Comparison table, stacked: one compact block per lap, column names inline.
+       Line 1: lap · rider A · rider B · lap delta; line 2: sector deltas · gap. */
+    .compare-table-wrap { max-height: 70vh; }
+    .compare-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .compare-table, .compare-table tbody { display: block; }
+    .compare-table tbody tr {
+        display: grid;
+        grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 1fr) 4.2rem;
+        grid-template-areas:
+            "lap a b delta"
+            "lap sectors sectors gap";
+        align-items: end;
+        gap: 0.15rem 0.5rem;
+        padding: 0.5rem 0.6rem;
+        border-bottom: 1px solid var(--grey-200);
+    }
+    .compare-table tbody th,
+    .compare-table td { display: block; padding: 0; border: 0; }
+    .compare-table tbody th { grid-area: lap; align-self: center; font-size: 1rem; }
+    .compare-table td.col-a { grid-area: a; }
+    .compare-table td.col-b { grid-area: b; }
+    .compare-table td.col-delta { grid-area: delta; text-align: right; }
+    .compare-table td.col-sectors { grid-area: sectors; }
+    .compare-table td.col-gap { grid-area: gap; text-align: right; }
+    .compare-table td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.58rem;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--grey-500);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .compare-table td.col-a::before { color: var(--red-text); }
+    .compare-sectors { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
+    .sk, .loading-screen { animation: none; }
 }
 
 /* Results page with no readable laps (old classification-only or unsupported documents) */
 .empty-state {
     grid-column: 1 / -1;
-    background: var(--white);
-    border-top: 4px solid var(--black);
+    background: var(--surface);
+    border-top: 4px solid var(--contrast);
     padding: 2rem;
     line-height: 1.6;
 }

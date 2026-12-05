@@ -4,9 +4,17 @@
 import { formatTime } from './time.js';
 import { getRider, onRiderChange } from './laps.js';
 
-export const CHART_RED = '#c80502';
-export const CHART_INK = '#111111';
-export const CHART_GRID = '#e4e4e4';
+// Colours come from the CSS tokens, read at draw time: they change with the theme
+export function chartColors() {
+    const css = getComputedStyle(document.documentElement);
+    const token = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+    return {
+        red: token('--red-text', '#c80502'),
+        ink: token('--ink', '#111111'),
+        grid: token('--grey-200', '#e4e4e4'),
+        surface: token('--surface', '#ffffff'),
+    };
+}
 
 export const chartsAvailable = () => typeof window.Chart !== 'undefined';
 
@@ -17,7 +25,7 @@ export function lineDataset(label, data, color) {
         data,
         borderColor: color,
         backgroundColor: color,
-        pointBackgroundColor: '#ffffff',
+        pointBackgroundColor: chartColors().surface,
         pointBorderColor: color,
         pointRadius: 3,
         pointHoverRadius: 5,
@@ -36,13 +44,14 @@ export const tooltipStyle = {
     callbacks: { title: items => items[0].label.replace('L', 'Lap ') },
 };
 
-export const lapAxis = { grid: { display: false }, ticks: { color: CHART_INK, autoSkip: true, maxRotation: 0 } };
+export function lapAxis() {
+    return { grid: { display: false }, ticks: { color: chartColors().ink, autoSkip: true, maxRotation: 0 } };
+}
 
-export const timeAxis = {
-    grid: { color: CHART_GRID },
-    border: { display: false },
-    ticks: { color: CHART_INK, callback: value => formatTime(value) },
-};
+export function timeAxis() {
+    const { ink, grid } = chartColors();
+    return { grid: { color: grid }, border: { display: false }, ticks: { color: ink, callback: value => formatTime(value) } };
+}
 
 // ---------------------------------------------------------------------------
 // Rider charts: drawn the first time they are opened, then kept in sync with
@@ -55,6 +64,7 @@ export function initRiderCharts() {
     onRiderChange(pilotIndex => {
         if (opened.has(pilotIndex)) drawRiderChart(pilotIndex);
     });
+    document.addEventListener('themechange', () => opened.forEach(drawRiderChart));
 }
 
 // Shows/hides a rider's chart
@@ -88,7 +98,7 @@ function drawRiderChart(pilotIndex) {
         type: 'line',
         data: {
             labels: laps.map(({ lap }) => `L${lap + 1}`),
-            datasets: [{ ...lineDataset('Lap time', laps.map(({ seconds }) => seconds), CHART_RED), spanGaps: false }],
+            datasets: [{ ...lineDataset('Lap time', laps.map(({ seconds }) => seconds), chartColors().red), spanGaps: false }],
         },
         options: {
             animation: false,
@@ -100,7 +110,7 @@ function drawRiderChart(pilotIndex) {
                     callbacks: { ...tooltipStyle.callbacks, label: item => formatTime(item.raw) },
                 },
             },
-            scales: { x: lapAxis, y: timeAxis },
+            scales: { x: lapAxis(), y: timeAxis() },
         },
     }));
 }

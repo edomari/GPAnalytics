@@ -1,10 +1,8 @@
 // Lap-by-lap comparison between two riders: table, lap-time chart and (races) gap chart.
 
-import { CHART_GRID, CHART_INK, CHART_RED, chartsAvailable, lapAxis, lineDataset, timeAxis, tooltipStyle } from './charts.js';
+import { chartColors, chartsAvailable, lapAxis, lineDataset, timeAxis, tooltipStyle } from './charts.js';
 import { getRider, onRiderChange } from './laps.js';
 import { formatTime, sectorToSeconds } from './time.js';
-
-const COLORS = { a: CHART_RED, b: CHART_INK };
 
 // Indexes of riders A and B, and their chart instances
 const state = { a: null, b: null, lapsChart: null, gapChart: null };
@@ -24,6 +22,7 @@ export function initComparison() {
     onRiderChange(pilotIndex => {
         if (pilotIndex === state.a || pilotIndex === state.b) render();
     });
+    document.addEventListener('themechange', render);
     update();
 }
 
@@ -55,6 +54,7 @@ function deltaCell(diff, names, tag = 'td') {
 function sectorsCell(A, B, lap, names) {
     const cell = document.createElement('td');
     cell.className = 'col-sectors';
+    cell.dataset.label = 'T1–T4 Δ';
     const secA = A.sectors[lap] || [], secB = B.sectors[lap] || [];
     const wrap = document.createElement('span');
     wrap.className = 'compare-sectors';
@@ -72,6 +72,7 @@ function sectorsCell(A, B, lap, names) {
 function gapCell(gap, sA, sB, [nameA, nameB]) {
     const cell = document.createElement('td');
     cell.className = 'col-gap';
+    cell.dataset.label = 'Gap';
     if (gap == null) {
         cell.textContent = sA != null ? `${nameB} out` : sB != null ? `${nameA} out` : '–';
         cell.classList.add('is-out');
@@ -112,15 +113,20 @@ function render() {
         lapCell.textContent = lap + 1;
         row.appendChild(lapCell);
 
-        [[A.times[lap], sA, sB, 'col-a'], [B.times[lap], sB, sA, 'col-b']].forEach(([time, own, other, cls]) => {
+        [[A.times[lap], sA, sB, 'col-a', names[0]], [B.times[lap], sB, sA, 'col-b', names[1]]].forEach(([time, own, other, cls, name]) => {
             const cell = document.createElement('td');
             cell.className = cls;
+            cell.dataset.label = name;
             cell.textContent = time || '–';
             if (own != null && other != null && own < other) cell.classList.add('is-faster');
             row.appendChild(cell);
         });
 
-        row.appendChild(deltaCell(sA != null && sB != null ? sB - sA : null, names));
+        // data-label: the column name, shown inline by the stacked mobile layout
+        const delta = deltaCell(sA != null && sB != null ? sB - sA : null, names);
+        delta.classList.add('col-delta');
+        delta.dataset.label = 'Lap Δ';
+        row.appendChild(delta);
         row.appendChild(sectorsCell(A, B, lap, names));
 
         if (isRace) {
@@ -141,6 +147,9 @@ function render() {
 
 function drawCharts(A, B, [nameA, nameB], gapSeries, lapCount) {
     if (!chartsAvailable()) return;
+    // Rider A in red, rider B in the text colour (black, or white in the dark theme)
+    const { red, ink, grid } = chartColors();
+    const COLORS = { a: red, b: ink };
 
     // Lap times: lap 1 and unticked laps are left out (same rule as the riders' charts)
     const labels = Array.from({ length: lapCount }, (_, i) => `L${i + 1}`).slice(1);
@@ -166,11 +175,11 @@ function drawCharts(A, B, [nameA, nameB], gapSeries, lapCount) {
                 maintainAspectRatio: false,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { labels: { color: CHART_INK, boxWidth: 14 } },
+                    legend: { labels: { color: ink, boxWidth: 14 } },
                     tooltip: { ...tooltipStyle, callbacks: { ...tooltipStyle.callbacks,
                         label: item => `${item.dataset.label}: ${formatTime(item.raw)}` } },
                 },
-                scales: { x: lapAxis, y: timeAxis },
+                scales: { x: lapAxis(), y: timeAxis() },
             },
         });
     }
@@ -202,9 +211,9 @@ function drawCharts(A, B, [nameA, nameB], gapSeries, lapCount) {
                             : `${item.raw > 0 ? nameA : nameB} ahead by ${Math.abs(item.raw).toFixed(3)}s`) } },
                 },
                 scales: {
-                    x: lapAxis,
-                    y: { grid: { color: CHART_GRID }, border: { display: false },
-                         ticks: { color: CHART_INK, callback: value => `${value > 0 ? '+' : ''}${Number(value).toFixed(1)}s` } },
+                    x: lapAxis(),
+                    y: { grid: { color: grid }, border: { display: false },
+                         ticks: { color: ink, callback: value => `${value > 0 ? '+' : ''}${Number(value).toFixed(1)}s` } },
                 },
             },
         });

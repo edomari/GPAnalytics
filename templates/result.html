@@ -74,7 +74,7 @@
             {% for side in ('prev', 'next') %}
                 {% set other = nav[side] %}
                 {% if other %}
-                <a class="race-nav-link race-nav-{{ side }}" data-race-nav
+                <a class="race-nav-link race-nav-{{ side }}" data-race-nav data-loading="{{ other.name }}"
                    href="{{ url_for('results_nav', dir=side, **nav_params) }}">
                     <span class="race-nav-arrow" aria-hidden="true">{{ '&larr;'|safe if side == 'prev' else '&rarr;'|safe }}</span>
                     <span class="race-nav-text">

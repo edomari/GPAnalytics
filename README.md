@@ -2,36 +2,75 @@
 
 ![logo](images/GPAnalytics_logo.png)
 
-**GPAnalytics** is a project that provides race lap times and pace analysis for each driver in a specific race. It is designed to offer a clear and accessible way to view race performance data.
+**GPAnalytics** breaks down the official MotoGP timing documents lap by lap: race pace, sector times, top speeds, tyre runs and a head-to-head comparison for every rider of a session, with seasons going back to 2006.
 
-> **Note:** Currently, the application supports all categories (MotoGP, Moto2, Moto3, etc.) for a given race, but it exclusively processes **Analysis** PDF documents.
+> **Note:** It works for every class (MotoGP, Moto2, Moto3...) and session (practice, qualifying, sprint, race, tests), and reads the **Analysis** PDF of the session.
+
+![Unticking a lap, opening a chart, switching to the dark theme and comparing two riders](images/screenshots/demo.gif)
 
 ---
 
 ## 🚀 Features
 
-- **PDF Data Extraction:** Automatically downloads and parses official MotoGP "Analysis" PDFs to extract accurate lap-by-lap times for every rider using `pypdf`.
-- **Interactive Pace Calculation:** Click on specific laps to dynamically include or exclude them from the average race pace. Includes a quick toggle to exclude Lap 1 for all riders.
-- **Visual Analytics:** Generates interactive line charts for each rider using `Chart.js` to easily spot pace trends, drop-offs, and consistency.
-- **Rich Rider Profiles:** Integrates with the official MotoGP API (PulseLive) to fetch entry lists, rider portraits, team colors, and background textures for a premium UI experience.
-- **Smart Caching & Resilience:** Implements connection pooling, HTTP retries with backoff, and LRU caching to minimize external API calls and handle network instability gracefully.
-- **Fully Responsive UI:** Built with HTML5, CSS3, and Vanilla JavaScript for a fast, client-side interactive experience without needing complex frontend frameworks.
+**Lap analysis**
+- **PDF data extraction:** downloads and parses the official "Analysis" PDF of a session with `pypdf`, across the layouts used since 2006, including most older test documents.
+- **Interactive pace:** tick or untick any lap to include or exclude it from a rider's average pace, best and worst lap. One button excludes lap 1 for everyone. Outside races, garage, out and in laps (more than 5% slower than the rider's best) start unticked.
+- **Sector times and ideal lap:** T1–T4 for every lap, the rider's best sector times highlighted, and the ideal lap (the sum of the best sectors).
+- **Top speed:** speed-trap speed for every lap, each rider's top speed, and the fastest of the session.
+- **Tyres (MotoGP, 2018 onwards):** front and rear compound of each run, slick or wet, and whether each tyre was new or already had laps on it.
+- **Charts:** lap-time chart for each rider with `Chart.js`.
+
+**Head-to-head**
+- **Lap-by-lap comparison** of any two riders: lap and sector deltas coloured like the faster rider, a lap-time chart and, in races, the gap on track lap after lap.
+
+**Session context**
+- **Official classification:** real finishing position, DNFs, gap to the leader and to the rider ahead, lapped riders (races and sprints).
+- **Conditions:** track (dry/wet), weather, air and asphalt temperature, humidity.
+- **Event visuals:** event photo behind the header (with fallbacks to older photos of the circuit), circuit layout, country flag.
+- **Rider cards:** portrait, number, and the team the rider was entered for at that event, with its colours.
+- **Tests:** Valencia, Sepang, Jerez and the other test sessions are listed with the Grands Prix.
+- **Navigation:** previous / next round (or test) with the same class, session and document; every results page has a shareable URL.
+
+**Interface**
+- **Dark and light theme**, following the system setting until you pick one.
+- **Loading screen** while the timing document is analysed.
+- **Responsive:** on phones the comparison table turns into a stacked view.
+- **Fast:** analyses are cached, rider profiles are fetched in parallel, and the official images are served as small WebP thumbnails.
+
+---
+
+## 📸 Screenshots
+
+| Pick a session | Results: header, conditions and head-to-head |
+|---|---|
+| ![Session picker](images/screenshots/home.webp) | ![Results page](images/screenshots/results.webp) |
+
+**Rider cards (dark theme):** pace, ideal lap, top speed, tyre runs, sector times and speed for every lap.
+
+![Rider cards in the dark theme](images/screenshots/cards-dark.webp)
+
+**On a phone:** stacked comparison table and rider card.
+
+<img src="images/screenshots/mobile.webp" alt="Mobile views" width="520">
 
 ---
 
 ## 🛠️ Tech Stack
 
 **Backend:**
-- Python 3
-- Flask (Web Framework)
-- Requests & urllib3 (API fetching & connection pooling)
-- pypdf (PDF parsing & text extraction)
-- Pillow (downscales the official rider/team images to lightweight WebP thumbnails)
+- Python 3 and Flask
+- Requests & urllib3 (connection pooling, retries with backoff)
+- pypdf (PDF parsing and text extraction)
+- Pillow (downscales the official rider, team and event images to WebP thumbnails)
+- Data: the official MotoGP results API (PulseLive) and timing documents
 
 **Frontend:**
-- HTML5 / CSS3 (Custom styling, CSS Variables, Flexbox/Grid)
-- Vanilla JavaScript (Dynamic form loading, DOM manipulation)
-- Chart.js (Data visualization)
+- HTML5 / CSS3 (CSS variables for the light and dark themes, Grid/Flexbox)
+- Vanilla JavaScript ES modules, no build step
+- Chart.js (charts)
+
+**Development:**
+- pytest, ruff, mypy and pre-commit
 
 ---
 
@@ -39,7 +78,7 @@
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/GPAnalytics.git
+   git clone https://github.com/edomari/GPAnalytics.git
    cd GPAnalytics
    ```
 
@@ -49,7 +88,7 @@
    source venv/bin/activate  # On Windows use: venv\Scripts\activate
    ```
 
-3. **Install dependencies:** Make sure your `requirements.txt` includes `Flask`, `requests`, and `pypdf`.
+3. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
@@ -59,26 +98,40 @@
    python app.py
    ```
 
-5. **Access the app:** Open your web browser and navigate to `http://127.0.0.1:5000`.
+5. **Open the app:** go to `http://127.0.0.1:5000` in your browser.
+
+### Development
+
+```bash
+pip install -r requirements-dev.txt
+pre-commit install   # runs ruff, mypy and the tests before each commit
+
+pytest               # unit tests (offline)
+ruff check .         # lint
+mypy                 # type check
+```
 
 ---
 
 ## 📖 Usage
 
-1. **Select the Event:** On the homepage, follow the pipeline to sequentially select the Championship Year, Circuit, Category, and Official Session.
-2. **Select the Document:** Choose the "Analysis" document (PDF) from the dropdown. The "Open" button will become active.
-3. **Analyze Pace:**
-   - Click "Open" to process the PDF and load the interactive grid.
-   - Click on individual lap times to toggle their inclusion in the race pace calculation.
-   - Use the "Exclude lap 1 for all riders" button for a quick baseline pace.
-   - Click "Show chart" under any rider to view their lap time progression graph.
+1. **Select the session:** on the homepage, pick the championship year, the event (Grand Prix or test), the class and the session.
+2. **Select the document:** choose the "Analysis" PDF, then click **Analyse session**.
+3. **Analyse the pace:**
+   - Tick or untick laps to include or exclude them from each rider's pace; use "Exclude lap 1 for all riders" for a quick baseline.
+   - Click "Show chart" under a rider to see their lap times.
+   - Pick two riders in the lap-by-lap comparison to see where one gains on the other.
+   - Use the arrows under the header to open the same session at the previous or next round.
+   - Switch between the light and dark theme with the button in the top bar.
 
 ---
 
 ## 📝 To-do list
 
-- [ ] Free practices support
-- [ ] Head-to-head support
-- [ ] No-portraits handling
-- [ ] Add track images in results
-- [ ] Slow loading fix
+- [x] Free practice, qualifying and test support
+- [x] Head-to-head support
+- [x] Track images in results
+- [x] Slow loading fix (caching, parallel requests, image thumbnails, loading screen)
+- [ ] No-portrait handling (fallback silhouette or initials)
+- [ ] Moto2/Moto3 2018 Valencia test format (MyLaps/Orbits PDF)
+- [ ] Export (CSV/JSON of the laps, PNG of the charts)
