@@ -13,6 +13,14 @@ logger = logging.getLogger(__name__)
 RACE_SESSION_TYPES = ("RAC", "SPR")
 
 
+def is_race_session(session_type: str) -> bool:
+    """
+    Whether a session type ("RAC", "SPR", "FP1", "Q2"...) is a race or a sprint.
+    A trailing session number is ignored, so a numbered race ("RAC1") still counts.
+    """
+    return (session_type or "").strip().upper().rstrip("0123456789") in RACE_SESSION_TYPES
+
+
 def race_time_to_seconds(value: str) -> Optional[float]:
     """
     Converts a total race time ("40:53.148" or "1:02:03.456") to seconds.

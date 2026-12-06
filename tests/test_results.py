@@ -57,3 +57,11 @@ def test_api_error_gives_empty_result(monkeypatch):
         raise OSError("down")
     monkeypatch.setattr(results, "get_json", fail)
     assert get_race_classification("session") == {}
+
+
+def test_is_race_session():
+    from utils.results import is_race_session
+    for t in ("RAC", "SPR", "RAC1", "rac"):
+        assert is_race_session(t)
+    for t in ("FP1", "FP", "PR", "Q2", "QP", "QP1", "WUP", ""):
+        assert not is_race_session(t)

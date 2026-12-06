@@ -12,7 +12,7 @@ from pypdf import PdfReader
 
 from exceptions import DataNotFoundError
 from utils import http_client
-from utils.results import RACE_SESSION_TYPES, get_race_classification
+from utils.results import get_race_classification, is_race_session
 from utils.riders import get_riders_info, get_riders_visuals
 
 logger = logging.getLogger(__name__)
@@ -451,7 +451,7 @@ class SessionAnalyzer:
         """
         # The PDF (download + parse) and the rider API calls are independent:
         # run them at the same time instead of one after the other.
-        is_race = self.session_type in RACE_SESSION_TYPES
+        is_race = is_race_session(self.session_type)
         with ThreadPoolExecutor(max_workers=2) as pool:
             text_future = pool.submit(self._extract_all_text)
             # Races: official finishing order and gaps (total times aren't in the analysis)

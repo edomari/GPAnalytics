@@ -49,9 +49,11 @@
                 </ul>
                 {% endif %}
                 <div class="results-actions">
+                    {% if result.is_race %}
                     <button type="button" class="btn btn-light" aria-pressed="false" data-action="toggle-first-laps">
                         Exclude lap 1 for all riders
                     </button>
+                    {% endif %}
                     <p class="hero-sub">Tick or untick a lap to include or exclude it from the {{ 'race pace' if result.is_race else 'pace' }}.{% if not result.is_race %}
                         Laps more than 5% slower than a rider's best (garage, out and in laps) start unticked.{% endif %}</p>
                 </div>
@@ -97,7 +99,7 @@
         </div>
     </nav>
 
-    {% if result.pilots | length >= 2 %}
+    {% if result.is_race and result.pilots | length >= 2 %}
     <section class="compare" aria-labelledby="compare-title" data-is-race="{{ 'true' if result.is_race else 'false' }}">
         <div class="compare-inner">
             <div class="compare-head">
@@ -175,13 +177,13 @@
     </section>
     {% endif %}
 
-    {% if result.pilots | length >= 2 %}
+    {% if result.is_race and result.pilots | length >= 2 %}
     <section class="ranking" aria-labelledby="ranking-title">
         <div class="ranking-inner">
             <div class="ranking-head">
                 <h2 id="ranking-title" class="compare-title">Consistency <span>ranking</span></h2>
                 <p class="ranking-note">Riders ranked by the standard deviation of their clean laps: ticked, not lap 1, and within 5% of their best.
-                    Degradation is the lap time trend over those laps{% if not result.is_race %}, each run on track fitted on its own{% endif %}. Riders with fewer than half the clean laps of the busiest rider are listed last, unranked.</p>
+                    Degradation is the lap time trend over those laps. Riders with fewer than half the clean laps of the busiest rider are listed last, unranked.</p>
             </div>
             <div class="ranking-table-wrap">
                 <table class="ranking-table">
@@ -274,8 +276,8 @@
                 {% endif %}
 
                 <div class="stat-strip">
-                    <div class="stat stat-pace">
-                        <span class="stat-label">Race pace</span>
+                    <div class="stat stat-pace" title="Average of the selected laps">
+                        <span class="stat-label">{{ 'Race pace' if result.is_race else 'Avg. pace' }}</span>
                         <span class="stat-value" id="average-time-{{ pilot_index }}">–</span>
                     </div>
                     <div class="stat stat-ideal" title="Sum of the best T1–T4 among the selected laps">
