@@ -1615,3 +1615,226 @@ body.is-loading-page { overflow: hidden; }
     line-height: 1.6;
 }
 .empty-state a { display: inline-block; margin-top: 0.75rem; font-weight: 700; }
+
+/* ==========================================================================
+   COMPACT VIEW (html[data-view="compact"], toggled in static/js/view.js)
+   No photos, team artwork or track layout; smaller type and tighter spacing.
+   ========================================================================== */
+[data-view="compact"] .hero-bg,
+[data-view="compact"] .hero::before,
+[data-view="compact"] .hero::after,
+[data-view="compact"] .track-map,
+[data-view="compact"] .hero-sub,
+[data-view="compact"] .rider-photo,
+[data-view="compact"] .pilot-hero-bg { display: none; }
+
+[data-view="compact"] .hero-inner { padding: 1rem 1.5rem; gap: 0.5rem; }
+[data-view="compact"] .hero-split { grid-template-columns: 1fr; }
+[data-view="compact"] .hero-text { gap: 0.4rem; }
+[data-view="compact"] .hero.has-bg .hero-text { text-shadow: none; }
+[data-view="compact"] .hero-title { font-size: clamp(1.4rem, 3.5vw, 2rem); }
+[data-view="compact"] .circuit-meta { margin: 0; font-size: 0.8rem; }
+[data-view="compact"] .conditions { margin: 0; font-size: 0.8rem; }
+[data-view="compact"] .results-actions { margin-top: 0.25rem; gap: 0.5rem; }
+[data-view="compact"] .results-actions .btn { padding: 0.4rem 0.8rem; font-size: 0.75rem; }
+[data-view="compact"] .race-nav-link { padding: 0.5rem 0; }
+
+[data-view="compact"] .compare,
+[data-view="compact"] .positions,
+[data-view="compact"] .ranking { margin-top: 1rem; }
+[data-view="compact"] .compare-body { padding: 0.75rem; gap: 0.75rem; }
+[data-view="compact"] .positions-figure { padding: 0.5rem 0.75rem 0.75rem; }
+
+/* Standings: one row per rider (only in the compact view) */
+.standings-head,
+.pilot-row { display: none; }
+
+[data-view="compact"] .grid-stage {
+    --row-cols: 2.4rem 2.4rem minmax(8rem, 1.6fr) repeat(4, minmax(3.4rem, 0.5fr)) 5rem 5rem 5.4rem 1rem;
+    display: block;
+    padding: 1rem 1.5rem 3rem;
+}
+[data-view="compact"] .standings-head,
+[data-view="compact"] .pilot-row {
+    display: grid;
+    grid-template-columns: var(--row-cols);
+    align-items: center;
+    column-gap: 0.75rem;
+    padding: 0.35rem 0.75rem;
+    border-left: 4px solid transparent;
+}
+[data-view="compact"] .standings-head {
+    position: sticky;
+    top: var(--nav-h, 0px); /* under the sticky site nav, measured by view.js */
+    z-index: 2;
+    background: var(--surface);
+    border-top: 3px solid var(--red);
+    border-bottom: 1px solid var(--grey-200);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.62rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--grey-500);
+}
+
+[data-view="compact"] .pilot {
+    box-shadow: none;
+    border: 0;
+    border-bottom: 1px solid var(--grey-200);
+}
+[data-view="compact"] .pilot:nth-of-type(even) .pilot-row { background: var(--surface-alt); }
+[data-view="compact"] .pilot-hero,
+[data-view="compact"] .gap-strip { display: none; }
+/* Closed: only the row */
+[data-view="compact"] .pilot:not(.is-open) > :not(.pilot-row) { display: none; }
+
+[data-view="compact"] .pilot-row {
+    width: 100%;
+    margin: 0;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-left-color: var(--team-color, var(--grey-300));
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+[data-view="compact"] .pilot-row:hover { background: var(--grey-100); }
+[data-view="compact"] .pilot-row:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+
+[data-view="compact"] .row-pos {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    font-size: 1rem;
+    text-align: center;
+}
+[data-view="compact"] .pilot:nth-of-type(-n + 3) .row-pos { color: var(--red-text); }
+[data-view="compact"] .row-pos.is-out { font-size: 0.72rem; color: var(--grey-500); }
+[data-view="compact"] .standings-head .row-pos { font-size: inherit; font-style: normal; color: inherit; }
+
+[data-view="compact"] .pilot-row .row-photo {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--grey-100);
+}
+/* The photos are full-body cutouts: zoom on the head */
+[data-view="compact"] .row-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    transform: scale(2.4);
+    transform-origin: 50% 4%;
+}
+
+[data-view="compact"] .row-rider { display: flex; flex-direction: column; min-width: 0; }
+[data-view="compact"] .row-name,
+[data-view="compact"] .row-team { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-view="compact"] .row-name {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-style: italic;
+    text-transform: uppercase;
+    font-size: 0.95rem;
+    line-height: 1.15;
+}
+[data-view="compact"] .row-team {
+    font-family: var(--font-display);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 0.6rem;
+    color: var(--grey-500);
+}
+
+[data-view="compact"] .row-sector,
+[data-view="compact"] .row-best,
+[data-view="compact"] .row-pace,
+[data-view="compact"] .row-gap { text-align: right; white-space: nowrap; }
+[data-view="compact"] .pilot-row .row-sector,
+[data-view="compact"] .pilot-row .row-best,
+[data-view="compact"] .pilot-row .row-pace,
+[data-view="compact"] .pilot-row .row-gap {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+}
+[data-view="compact"] .pilot-row .row-sector { font-size: 0.8rem; color: var(--grey-700); }
+[data-view="compact"] .pilot-row .row-best,
+[data-view="compact"] .pilot-row .row-pace { font-size: 0.95rem; font-weight: 600; }
+[data-view="compact"] .pilot-row .row-gap { font-size: 0.9rem; color: var(--grey-700); }
+/* Fastest of the session */
+[data-view="compact"] .pilot-row .is-session-best { color: var(--red-text); font-weight: 700; }
+
+[data-view="compact"] .row-chevron::before {
+    content: '';
+    display: block;
+    width: 0.45rem;
+    height: 0.45rem;
+    margin: 0 auto;
+    border-right: 2px solid var(--grey-500);
+    border-bottom: 2px solid var(--grey-500);
+    transform: translateY(-25%) rotate(45deg);
+    transition: transform 0.15s ease;
+}
+[data-view="compact"] .pilot.is-open .row-chevron::before { transform: translateY(25%) rotate(-135deg); }
+
+/* Open: the rider's stats, laps and chart under the row */
+[data-view="compact"] .pilot.is-open { background: var(--surface); padding-bottom: 0.5rem; }
+[data-view="compact"] .pilot.is-open .pilot-row { background: var(--grey-100); }
+[data-view="compact"] .pilot.is-open > :not(.pilot-row) { max-width: 600px; }
+[data-view="compact"] .pilot.is-open > .stat-strip { max-width: 900px; }
+[data-view="compact"] .stat-strip { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); border-bottom: 0; }
+[data-view="compact"] .stat { padding: 0.35rem 0.75rem; gap: 0; border: 0; }
+[data-view="compact"] .stat-label { font-size: 0.56rem; letter-spacing: 0.08em; }
+[data-view="compact"] .stat-value,
+[data-view="compact"] .stat-pace .stat-value,
+[data-view="compact"] .stat-ideal .stat-value { font-size: 0.85rem; }
+[data-view="compact"] .stat-pace { background: none; }
+[data-view="compact"] .stat-pace .stat-label { color: var(--grey-500); }
+[data-view="compact"] .stat-pace .stat-value { color: var(--ink); font-weight: 700; }
+[data-view="compact"] .tyre-combos { gap: 0.25rem; }
+[data-view="compact"] .tyre { width: 1rem; height: 1rem; border-width: 2px; font-size: 0.55rem; }
+[data-view="compact"] .laps-list { border-top: 1px solid var(--grey-200); }
+
+/* Narrower screens: drop the sectors, then the gap */
+@media (max-width: 860px) {
+    [data-view="compact"] .grid-stage { --row-cols: 2.2rem 2.2rem minmax(0, 1fr) 4.8rem 4.8rem 5rem 1rem; }
+    [data-view="compact"] .row-sector { display: none; }
+}
+@media (max-width: 560px) {
+    [data-view="compact"] .grid-stage { --row-cols: 1.8rem 2rem minmax(0, 1fr) 4.4rem 4.4rem 0.8rem; padding-inline: 0; }
+    [data-view="compact"] .row-gap { display: none; }
+    [data-view="compact"] .standings-head,
+    [data-view="compact"] .pilot-row { column-gap: 0.5rem; padding-inline: 0.5rem; }
+}
+
+/* Lap list: one line per lap (label, time, T1–T4, speed, tick) */
+[data-view="compact"] .laps-list { --lap-time-w: 3.3rem; max-height: 320px; }
+[data-view="compact"] .lap-time { grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: 0.5rem; padding: 0.15rem 0.75rem; }
+[data-view="compact"] .lap-head { grid-template-columns: 2.2rem minmax(0, 1fr) 1rem; gap: 0.5rem; padding: 0.2rem 0.75rem; }
+[data-view="compact"] .lap-main { flex-direction: row; align-items: baseline; gap: 0.4rem; }
+[data-view="compact"] .lap-main .lap-value { flex: 0 0 var(--lap-time-w); }
+[data-view="compact"] .lap-main .lap-sectors { flex: 1 1 auto; min-width: 0; }
+/* Header: the sector names sit over the sectors, past the lap time column */
+[data-view="compact"] .lap-head .lap-sectors { margin-left: calc(var(--lap-time-w) + 0.4rem); }
+[data-view="compact"] .lap-run { padding: 0.2rem 0.75rem; font-size: 0.62rem; }
+[data-view="compact"] .lap-label { font-size: 0.62rem; letter-spacing: 0.02em; white-space: nowrap; }
+[data-view="compact"] .lap-value { font-size: 0.85rem; }
+[data-view="compact"] .sector,
+[data-view="compact"] .lap-speed { font-size: 0.66rem; }
+[data-view="compact"] .lap-time button { width: 1rem; height: 1rem; }
+[data-view="compact"] .lap-time button.selected::after { width: 0.25rem; height: 0.5rem; }
+
+[data-view="compact"] .chart-toggle-wrap { padding: 0.4rem 0.75rem; }
+[data-view="compact"] .chart-toggle-btn { padding: 0.25rem; font-size: 0.7rem; border-width: 1px; }
+
+@media (max-width: 600px) {
+    [data-view="compact"] .hero-inner { padding: 0.75rem 1rem; }
+}

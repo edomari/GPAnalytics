@@ -2,6 +2,14 @@
 <html lang="en">
 <head>
 {% include '_head.html' %}
+    <script>
+        // Compact view (the default) before the first paint, unless the full view was chosen (see static/js/view.js)
+        (function () {
+            var saved = null;
+            try { saved = localStorage.getItem('view'); } catch (e) {}
+            if (saved !== 'full') document.documentElement.dataset.view = 'compact';
+        })();
+    </script>
     <title>{{ title }} {{ result.year }} · {{ result.session_type }} — MotoGPStats</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
     <script type="module" src="/static/js/main.js"></script>
@@ -49,6 +57,9 @@
                 </ul>
                 {% endif %}
                 <div class="results-actions">
+                    <button type="button" class="btn btn-light" aria-pressed="false" data-action="toggle-compact">
+                        Compact view
+                    </button>
                     {% if result.is_race %}
                     <button type="button" class="btn btn-light" aria-pressed="false" data-action="toggle-first-laps">
                         Exclude lap 1 for all riders
@@ -204,9 +215,23 @@
     {% endif %}
 
     <main class="grid-stage">
+        {% if result.pilots %}
+        {# Compact view: column names of the one-row-per-rider standings #}
+        <div class="standings-head" aria-hidden="true">
+            <span class="row-pos">Pos</span>
+            <span class="row-photo"></span>
+            <span class="row-rider">Rider</span>
+            {% for n in range(4) %}<span class="row-sector">T{{ n + 1 }}</span>{% endfor %}
+            <span class="row-best">Best</span>
+            <span class="row-pace">{{ 'Race pace' if result.is_race else 'Avg. pace' }}</span>
+            <span class="row-gap">{{ 'Time / gap' if result.is_race else 'Gap' }}</span>
+            <span></span>
+        </div>
+        {% endif %}
         {% for pilot in result.pilots %}
             {% set pilot_index = loop.index0 %}
             {% set v = pilot.visuals %}
+            {% set res = pilot.result %}
             <article class="pilot" id="pilot-{{ pilot_index }}" data-pilot-index="{{ pilot_index }}"
                      data-name="{{ pilot.name }}"
                      data-laps="{{ pilot.times | tojson | forceescape }}"
@@ -215,8 +240,33 @@
                      {%- if pilot.result %} data-classified="{{ 'false' if pilot.result.position is none else 'true' }}"
                      {%- if pilot.result.position is not none %} data-position="{{ pilot.result.position }}"{% endif %}{% endif %}>
 
+                {# Compact view: the rider on one row; a click opens their laps and stats below.
+                   Best sectors, best lap, pace and (outside races) the gap are filled in by standings.js #}
+                <button type="button" class="pilot-row" data-action="toggle-rider" aria-expanded="false"
+                        {%- if v.get('team_color') %} style="--team-color: {{ v.team_color }}"{% endif %}>
+                    {% if res and res.position is none %}
+                    <span class="row-pos is-out">{{ 'DNF' if res.status == 'OUTSTND' else (res.status or 'NC') }}</span>
+                    {% else %}
+                    <span class="row-pos">{{ res.position if res else pilot_index + 1 }}</span>
+                    {% endif %}
+                    <span class="row-photo">{% if v.get('photo') %}<img src="{{ thumb(v.photo, 200) }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{% endif %}</span>
+                    <span class="row-rider">
+                        <span class="row-name">{{ pilot.name }}</span>
+                        {% if v.get('team_name') %}<span class="row-team">{{ v.team_name }}</span>{% endif %}
+                    </span>
+                    {% for n in range(4) %}<span class="row-sector" data-row-sector="{{ n }}">–</span>{% endfor %}
+                    <span class="row-best" data-row="best">–</span>
+                    <span class="row-pace" data-row="pace">–</span>
+                    {% if res %}
+                    <span class="row-gap">{% if res.position is none %}{{ res.laps }} laps{% elif not res.gap_first %}{{ res.time or '–' }}{% else %}{{ res.gap_first }}{% endif %}</span>
+                    {% else %}
+                    <span class="row-gap" data-row="gap">–</span>
+                    {% endif %}
+                    <span class="row-chevron" aria-hidden="true"></span>
+                </button>
+
                 <div class="pilot-hero"
-                     style="{% if v.get('team_color') %}background-color: {{ v.team_color }};{% endif %}
+                     style="{% if v.get('team_color') %}background-color: {{ v.team_color }}; --team-color: {{ v.team_color }};{% endif %}
                             {% if v.get('team_text_color') %}color: {{ v.team_text_color }};{% endif %}">
                     {% if v.get('team_bg') %}
                     <div class="pilot-hero-bg" style="background-image: url('{{ thumb(v.team_bg, 400) }}'); background-image: image-set(url('{{ thumb(v.team_bg, 400) }}') 1x, url('{{ thumb(v.team_bg, 800) }}') 2x);"></div>
@@ -229,7 +279,6 @@
                     {% endif %}
 
                     <div class="pilot-hero-meta">
-                        {% set res = pilot.result %}
                         {% if res and res.position is none %}
                         <span class="pilot-pos is-out">{{ 'DNF' if res.status == 'OUTSTND' else (res.status or 'NC') }}</span>
                         {% else %}
